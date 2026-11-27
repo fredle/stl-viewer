@@ -103,25 +103,6 @@ impl Mesh {
         self.parts = if self.parts.is_empty() { Vec::new() } else { new_parts };
     }
 
-    /// Smooth vertex normals, weighted by triangle area.
-    pub fn vertex_normals(&self) -> Vec<Vec3> {
-        let mut normals = vec![[0.0f32; 3]; self.positions.len()];
-        for tri in self.indices.chunks_exact(3) {
-            let [a, b, c] = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
-            let n = math::cross(
-                math::sub(self.positions[b], self.positions[a]),
-                math::sub(self.positions[c], self.positions[a]),
-            );
-            for v in [a, b, c] {
-                normals[v] = math::add(normals[v], n);
-            }
-        }
-        for n in &mut normals {
-            *n = math::normalize(*n);
-        }
-        normals
-    }
-
     pub fn triangle(&self, t: usize) -> [Vec3; 3] {
         let i = &self.indices[t * 3..t * 3 + 3];
         [
@@ -194,6 +175,92 @@ pub fn weld(corners: &[Vec3], progress: &dyn Fn(f32)) -> (Vec<Vec3>, Vec<u32>) {
         }
     }
     (positions, indices)
+}
+
+/// One id per distinct position (vertices at the same place share it), and
+/// for each id the first vertex there.
+pub fn position_ids(positions: &[Vec3]) -> (Vec<u32>, Vec<u32>) {
+    let mut map: FastMap<PosKey, u32> = FastMap::with_capacity_and_hasher(positions.len(), Default::default());
+    let mut rep: Vec<u32> = Vec::new();
+    let canon = positions
+        .iter()
+        .enumerate()
+        .map(|(i, &p)| {
+            let next = rep.len() as u32;
+            *map.entry(PosKey::new(p)).or_insert_with(|| {
+                rep.push(i as u32);
+                next
+            })
+        })
+        .collect();
+    (canon, rep)
+}
+
+/// Vertices ready for smooth shading: corners are shared where the surface
+/// is smooth and split where it folds more than the crease angle, so curved
+/// parts look round and machined edges stay sharp.
+#[derive(Clone, Debug, Default)]
+pub struct Shading {
+    /// For each shading vertex, the mesh vertex it copies.
+    pub source: Vec<u32>,
+    pub normals: Vec<Vec3>,
+    /// Same triangles in the same order as `Mesh::indices`.
+    pub indices: Vec<u32>,
+}
+
+pub fn shading(mesh: &Mesh, crease_degrees: f32) -> Shading {
+    let tris = mesh.triangle_count();
+    let cos_crease = crease_degrees.to_radians().cos();
+    let face: Vec<Vec3> = (0..tris)
+        .map(|t| {
+            let [a, b, c] = mesh.triangle(t);
+            math::cross(math::sub(b, a), math::sub(c, a))
+        })
+        .collect();
+    let unit: Vec<Vec3> = face.iter().map(|&n| math::normalize(n)).collect();
+    let (canon, rep) = position_ids(&mesh.positions);
+    // Triangles around each position (compressed rows).
+    let mut start = vec![0u32; rep.len() + 1];
+    for &i in &mesh.indices {
+        start[canon[i as usize] as usize + 1] += 1;
+    }
+    for k in 0..rep.len() {
+        start[k + 1] += start[k];
+    }
+    let mut fill = start.clone();
+    let mut around = vec![0u32; mesh.indices.len()];
+    for (c, &i) in mesh.indices.iter().enumerate() {
+        let p = canon[i as usize] as usize;
+        around[fill[p] as usize] = (c / 3) as u32;
+        fill[p] += 1;
+    }
+    drop(fill);
+
+    let mut out = Shading { source: Vec::new(), normals: Vec::new(), indices: vec![0; mesh.indices.len()] };
+    // Per mesh vertex, the shading vertices made from it so far.
+    let mut made: FastMap<(u32, u64), u32> = FastMap::default();
+    for (c, &i) in mesh.indices.iter().enumerate() {
+        let t = c / 3;
+        let p = canon[i as usize] as usize;
+        let mut n = [0.0f32; 3];
+        for &f in &around[start[p] as usize..start[p + 1] as usize] {
+            if math::dot(unit[f as usize], unit[t]) >= cos_crease {
+                n = math::add(n, face[f as usize]);
+            }
+        }
+        let n = math::normalize(n);
+        // Quantised so corners with the same normal share a vertex.
+        let q = |v: f32| ((v * 4096.0).round() as i32 as u32 & 0x1FFFFF) as u64;
+        let key = (i, (q(n[0]) << 42) | (q(n[1]) << 21) | q(n[2]));
+        let next = out.source.len() as u32;
+        let id = *made.entry(key).or_insert_with(|| {
+            out.source.push(i);
+            out.normals.push(n);
+            next
+        });
+        out.indices[c] = id;
+    }
+    out
 }
 
 /// Sorts triangles into one part per material, keeping file order inside
@@ -432,21 +499,7 @@ impl ParityUnion {
 /// position count as one, whatever the file's indexing.
 pub fn check(mesh: &Mesh, volume: f64) -> Check {
     // Position-only identity for each vertex, and one representative each.
-    let mut map: FastMap<PosKey, u32> = FastMap::with_capacity_and_hasher(mesh.positions.len(), Default::default());
-    let mut rep: Vec<u32> = Vec::new();
-    let canon: Vec<u32> = mesh
-        .positions
-        .iter()
-        .enumerate()
-        .map(|(i, &p)| {
-            let next = rep.len() as u32;
-            *map.entry(PosKey::new(p)).or_insert_with(|| {
-                rep.push(i as u32);
-                next
-            })
-        })
-        .collect();
-    drop(map);
+    let (canon, rep) = position_ids(&mesh.positions);
 
     let tris = mesh.triangle_count();
     // (edge key, triangle << 1 | direction)
@@ -623,6 +676,19 @@ pub mod tests {
         let (positions, indices) = weld(&corners, &|_| {});
         assert_eq!(positions.len(), 4);
         assert_eq!(indices, vec![0, 1, 2, 0, 2, 3]);
+    }
+
+    #[test]
+    fn shading_splits_sharp_edges_only() {
+        let sharp = shading(&cube(), 40.0);
+        assert_eq!(sharp.source.len(), 24);
+        assert_eq!(sharp.indices.len(), 36);
+        // Each face's corners point along that face's normal.
+        assert_eq!(sharp.normals[sharp.indices[0] as usize], [0.0, 0.0, -1.0]);
+        let soft = shading(&cube(), 100.0);
+        assert_eq!(soft.source.len(), 8);
+        let n = soft.normals[0];
+        assert!((math::length(n) - 1.0).abs() < 1e-5 && n[0] < 0.0 && n[1] < 0.0 && n[2] < 0.0);
     }
 
     #[test]

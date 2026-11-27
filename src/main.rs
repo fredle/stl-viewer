@@ -8,13 +8,17 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod camera;
+mod demo;
 mod export;
 mod feedback;
 mod formats;
 mod math;
 mod mesh;
+mod scene;
 mod settings;
 mod shots;
+mod snapshot;
 mod theme;
 mod update;
 
