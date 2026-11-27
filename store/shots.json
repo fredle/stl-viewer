@@ -1,0 +1,7 @@
+{ "accent": "#C2410C",
+  "scenes": [
+    { "name": "1-ready", "title": "Open STL, 3MF, OBJ and GLB", "body": "Double-click a model and it opens upright, with its size in millimetres or inches." },
+    { "name": "2-measure", "title": "Measure between any two points", "body": "Click two points on the model to get the distance and its X, Y and Z parts." },
+    { "name": "3-check", "title": "Find holes before you print", "body": "The print check marks open edges and flipped faces right on the model." },
+    { "name": "4-section", "title": "Cut it open to see inside", "body": "Slide a cross-section along X, Y or Z to check walls and hollow parts." }
+  ] }

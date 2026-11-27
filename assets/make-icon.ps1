@@ -14,8 +14,8 @@ Add-Type -AssemblyName System.Drawing
 
 # The tile's gradient, top-left to bottom-right: the app's accent, lighter to
 # deeper. Keep them close in hue; the mark on top is white.
-$TileTop    = [System.Drawing.Color]::FromArgb(255, 74, 134, 255)
-$TileBottom = [System.Drawing.Color]::FromArgb(255, 29, 79, 196)
+$TileTop    = [System.Drawing.Color]::FromArgb(255, 242, 124, 62)
+$TileBottom = [System.Drawing.Color]::FromArgb(255, 194, 65, 12)
 
 function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
     $p = [System.Drawing.Drawing2D.GraphicsPath]::new()
@@ -33,15 +33,38 @@ function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$
 # no thin lines, no more than three elements.
 #   $g      the Graphics to draw on (anti-aliased)
 #   $left, $top, $size   the square the mark must stay inside
-# Replace the placeholder below (a plain ring) with the app's own mark.
+# The mark: a cube seen from above a corner, its three visible faces in
+# white at three strengths so it reads as solid even at 16 px.
 function Draw-Mark($g, [single]$left, [single]$top, [single]$size) {
-    $white = [System.Drawing.Color]::White
-    $pen = [System.Drawing.Pen]::new($white, [single]($size * 0.14))
-    $inset = $size * 0.12
-    $g.DrawEllipse($pen, $left + $inset, $top + $inset, $size - 2 * $inset, $size - 2 * $inset)
-    $pen.Dispose()
+    $cx = $left + $size / 2; $cy = $top + $size / 2
+    $r = $size * 0.5; $k = 0.866
+    $T  = [System.Drawing.PointF]::new($cx, $cy - $r)
+    $UR = [System.Drawing.PointF]::new($cx + $r * $k, $cy - $r / 2)
+    $LR = [System.Drawing.PointF]::new($cx + $r * $k, $cy + $r / 2)
+    $B  = [System.Drawing.PointF]::new($cx, $cy + $r)
+    $LL = [System.Drawing.PointF]::new($cx - $r * $k, $cy + $r / 2)
+    $UL = [System.Drawing.PointF]::new($cx - $r * $k, $cy - $r / 2)
+    $C  = [System.Drawing.PointF]::new($cx, $cy)
+    $gap = $size * 0.03
+    $faces = @(
+        @(255, @($T, $UR, $C, $UL)),
+        @(215, @($UL, $C, $B, $LL)),
+        @(165, @($C, $UR, $LR, $B))
+    )
+    foreach ($face in $faces) {
+        $pts = $face[1]
+        $mx = ($pts | Measure-Object -Property X -Average).Average
+        $my = ($pts | Measure-Object -Property Y -Average).Average
+        # Pull each face in a little so a thin seam of the tile shows between faces.
+        $shrunk = foreach ($p in $pts) {
+            $dx = $p.X - $mx; $dy = $p.Y - $my; $len = [math]::Sqrt($dx * $dx + $dy * $dy)
+            [System.Drawing.PointF]::new($p.X - $dx / $len * $gap, $p.Y - $dy / $len * $gap)
+        }
+        $brush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb($face[0], 255, 255, 255))
+        $g.FillPolygon($brush, [System.Drawing.PointF[]]$shrunk)
+        $brush.Dispose()
+    }
 }
-
 # ------------------------------------------------------- Factory plumbing
 
 function New-IconBitmap([int]$size, [bool]$rounded) {

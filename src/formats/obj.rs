@@ -256,6 +256,23 @@ mod tests {
     }
 
     #[test]
+    fn diffuse_texture_is_loaded() {
+        let dir = std::env::temp_dir().join(format!("stlv-objtex-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = crate::snapshot::png(2, 2, vec![10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255]).unwrap();
+        std::fs::write(dir.join("wood.png"), png).unwrap();
+        std::fs::write(dir.join("t.mtl"), "newmtl wood\nKd 1 1 1\nmap_Kd wood.png\n").unwrap();
+        let text = "mtllib t.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl wood\nf 1/1 2/2 3/3\n";
+        let mesh = parse(text.as_bytes(), Some(&dir), &|_| {}).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(mesh.textures.len(), 1);
+        assert_eq!((mesh.textures[0].width, mesh.textures[0].height), (2, 2));
+        assert_eq!(&mesh.textures[0].rgba[..4], &[10, 20, 30, 255]);
+        assert_eq!(mesh.materials[0].texture, Some(0));
+        assert!(mesh.uvs.is_some());
+    }
+
+    #[test]
     fn mtl_texture_names_skip_options() {
         let m = parse_mtl("newmtl a\nmap_Kd -s 1 1 1 tex\\wood grain.png\n");
         assert_eq!(m[0].2.as_deref(), Some("tex/wood grain.png"));
