@@ -358,7 +358,8 @@ mod tests {
         let stats = mesh::stats(&m);
         let placement = Placement::new(&stats, mesh::IDENTITY3);
         let mut camera = Camera::default();
-        camera.fit(placement.world_centre(), placement.radius(), 1.0);
+        let (lo, hi) = (placement.range(0), placement.range(1));
+        camera.fit_box([lo.0, hi.0, 0.0], [lo.1, hi.1, placement.size[2]], 1.0);
         render(&Snapshot { mesh: &m, shading: None, check: None, placement, camera, look, width: 64, height: 64, transparent })
     }
 

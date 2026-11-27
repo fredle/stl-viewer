@@ -89,14 +89,14 @@ const fn hex(rgb: u32) -> Color32 {
 const LIGHT: Palette = Palette {
     bg: hex(0xF5F6F8),
     surface: hex(0xFFFFFF),
-    hover: hex(0xF3F6FB),
+    hover: hex(0xF7F3F1),
     border: hex(0xE2E5EB),
     text: hex(0x1A1C22),
     muted: hex(0x5F6471),
-    accent: hex(0x2563EB),
-    accent_text: hex(0x1D4FC4),
+    accent: hex(0xC2410C),
+    accent_text: hex(0xB13A0A),
     on_accent: hex(0xFFFFFF),
-    accent_soft: hex(0xE8EFFD),
+    accent_soft: hex(0xFDEDE4),
     control: hex(0xFFFFFF),
     control_hover: hex(0xEFF1F5),
     track: hex(0xE9EBF0),
@@ -115,10 +115,10 @@ const DARK: Palette = Palette {
     border: hex(0x2C2F3A),
     text: hex(0xEAECF1),
     muted: hex(0x989DAB),
-    accent: hex(0x6E9BFF),
-    accent_text: hex(0x9DBBFF),
-    on_accent: hex(0x10131A),
-    accent_soft: hex(0x1F2B47),
+    accent: hex(0xFF8F50),
+    accent_text: hex(0xFFAA7A),
+    on_accent: hex(0x1A1008),
+    accent_soft: hex(0x3B2416),
     control: hex(0x23262F),
     control_hover: hex(0x2C303B),
     track: hex(0x2E313C),
@@ -327,12 +327,111 @@ pub enum Icon {
     Plus,
     Folder,
     Retry,
+    ChevronLeft,
+    ChevronRight,
+    ChevronDown,
+    /// Corners of a frame: fit to view.
+    Fit,
+    /// A quarter-turn arrow: rotate the model.
+    Rotate,
+    Ruler,
+    /// A plane through a box: cross-section.
+    Section,
+    Camera,
+    /// An arrow out of a tray: save as another format.
+    Export,
+    Clock,
+    Check,
+    Warning,
 }
 
 pub fn paint_icon(painter: &egui::Painter, centre: Pos2, icon: Icon, color: Color32) {
     let stroke = Stroke::new(1.6, color);
     let c = centre;
     match icon {
+        Icon::ChevronLeft | Icon::ChevronRight | Icon::ChevronDown => {
+            let pts = match icon {
+                Icon::ChevronLeft => [c + vec2(2.5, -5.0), c + vec2(-2.5, 0.0), c + vec2(2.5, 5.0)],
+                Icon::ChevronRight => [c + vec2(-2.5, -5.0), c + vec2(2.5, 0.0), c + vec2(-2.5, 5.0)],
+                _ => [c + vec2(-4.0, -2.0), c + vec2(0.0, 2.0), c + vec2(4.0, -2.0)],
+            };
+            painter.add(Shape::line(pts.to_vec(), stroke));
+        }
+        Icon::Fit => {
+            let (d, l) = (6.5, 3.5);
+            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let corner = c + vec2(sx * d, sy * d);
+                painter.add(Shape::line(
+                    vec![corner - vec2(0.0, sy * l), corner, corner - vec2(sx * l, 0.0)],
+                    stroke,
+                ));
+            }
+            painter.circle_filled(c, 1.8, color);
+        }
+        Icon::Rotate => {
+            let r = 5.5;
+            let points: Vec<Pos2> = (0..=16)
+                .map(|i| {
+                    let a = std::f32::consts::PI * (0.15 + 1.35 * i as f32 / 16.0);
+                    c + vec2(a.cos() * r, -a.sin() * r)
+                })
+                .collect();
+            let end = *points.last().unwrap_or(&c);
+            painter.add(Shape::line(points, stroke));
+            painter.add(Shape::convex_polygon(
+                vec![end + vec2(-3.2, -2.2), end + vec2(3.2, -1.2), end + vec2(0.2, 3.2)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Ruler => {
+            let body = [c + vec2(-7.0, 2.0), c + vec2(2.0, -7.0), c + vec2(7.0, -2.0), c + vec2(-2.0, 7.0)];
+            painter.add(Shape::closed_line(body.to_vec(), stroke));
+            for k in 0..3 {
+                let t = -3.5 + k as f32 * 3.0;
+                let a = c + vec2(t - 1.5, -t - 1.5) * 0.9;
+                painter.line_segment([a, a + vec2(1.8, 1.8)], stroke);
+            }
+        }
+        Icon::Section => {
+            let box_rect = Rect::from_center_size(c, vec2(12.0, 12.0));
+            painter.rect_stroke(box_rect, 2, Stroke::new(1.2, color.gamma_multiply(0.6)), StrokeKind::Middle);
+            painter.line_segment([c + vec2(-8.0, 3.0), c + vec2(8.0, -3.0)], Stroke::new(2.0, color));
+        }
+        Icon::Camera => {
+            let body = Rect::from_center_size(c + vec2(0.0, 1.0), vec2(15.0, 10.0));
+            painter.rect_stroke(body, 2, stroke, StrokeKind::Middle);
+            let lt = body.left_top();
+            painter.add(Shape::line(
+                vec![lt + vec2(4.0, 0.0), lt + vec2(5.5, -2.5), lt + vec2(9.5, -2.5), lt + vec2(11.0, 0.0)],
+                stroke,
+            ));
+            painter.circle_stroke(c + vec2(0.0, 1.0), 2.8, stroke);
+        }
+        Icon::Export => {
+            painter.add(Shape::line(
+                vec![c + vec2(-6.0, 1.0), c + vec2(-6.0, 6.0), c + vec2(6.0, 6.0), c + vec2(6.0, 1.0)],
+                stroke,
+            ));
+            painter.line_segment([c + vec2(0.0, 2.5), c + vec2(0.0, -6.5)], stroke);
+            painter.add(Shape::line(vec![c + vec2(-3.5, -3.0), c + vec2(0.0, -6.5), c + vec2(3.5, -3.0)], stroke));
+        }
+        Icon::Clock => {
+            painter.circle_stroke(c, 6.5, stroke);
+            painter.add(Shape::line(vec![c + vec2(0.0, -3.8), c, c + vec2(2.8, 1.6)], stroke));
+        }
+        Icon::Check => {
+            painter.add(Shape::line(
+                vec![c + vec2(-4.5, 0.0), c + vec2(-1.5, 3.2), c + vec2(4.5, -3.5)],
+                Stroke::new(2.0, color),
+            ));
+        }
+        Icon::Warning => {
+            let tri = vec![c + vec2(0.0, -6.0), c + vec2(6.5, 5.0), c + vec2(-6.5, 5.0)];
+            painter.add(Shape::closed_line(tri, stroke));
+            painter.line_segment([c + vec2(0.0, -2.0), c + vec2(0.0, 1.5)], stroke);
+            painter.circle_filled(c + vec2(0.0, 3.4), 0.9, color);
+        }
         Icon::Close => {
             let d = 4.5;
             painter.line_segment([c + vec2(-d, -d), c + vec2(d, d)], stroke);
@@ -457,6 +556,196 @@ pub fn checkbox(ui: &mut egui::Ui, checked: &mut bool, text: impl Into<egui::Wid
         ui.checkbox(checked, text)
     })
     .inner
+}
+
+// ------------------------------------------------------------ viewer pieces
+
+/// Width of the info column.
+pub const SIDE_WIDTH: f32 = 292.0;
+/// Space between cards.
+pub const CARD_GAP: f32 = 12.0;
+/// Height of the view-preset chips.
+pub const CHIP_HEIGHT: f32 = 28.0;
+/// Diameter of a colour swatch.
+pub const SWATCH: f32 = 24.0;
+/// Radius of the measuring points.
+pub const MEASURE_DOT: f32 = 5.0;
+/// Length of the axis gizmo's arms.
+pub const AXIS_LENGTH: f32 = 30.0;
+/// Height of one label-and-value row in the info column.
+pub const STAT_ROW_HEIGHT: f32 = 22.0;
+
+/// Model colours offered as swatches, sRGB. The first is the default.
+pub const MODEL_COLORS: [(&str, [u8; 3]); 6] = [
+    ("Orange", [0xE2, 0x7A, 0x3F]),
+    ("Grey", [0x9A, 0xA1, 0xAB]),
+    ("Blue", [0x3E, 0x7C, 0xC4]),
+    ("Green", [0x4E, 0xA3, 0x6E]),
+    ("Ivory", [0xE6, 0xE0, 0xD2]),
+    ("Charcoal", [0x4A, 0x4D, 0x55]),
+];
+
+/// The 3D view's background, chosen apart from the window theme.
+pub fn backdrop(dark: bool) -> Color32 {
+    if dark { hex(0x25272D) } else { hex(0xE9EBEF) }
+}
+
+/// Text drawn straight on the backdrop.
+pub fn backdrop_text(dark: bool) -> Color32 {
+    if dark { hex(0xC9CCD4) } else { hex(0x4A4E58) }
+}
+
+/// X, Y and Z, as CAD tools colour them.
+pub const AXIS_COLORS: [Color32; 3] = [hex(0xD8493F), hex(0x3D9C4A), hex(0x3B78D8)];
+
+/// A floating bar of controls over the 3D view.
+pub fn overlay(p: Palette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(p.surface)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(CONTROL_RADIUS + 2)
+        .inner_margin(egui::Margin::same(4))
+}
+
+/// A bordered button with a drawn icon before its text.
+pub fn icon_text_button(ui: &mut egui::Ui, icon: Icon, text: &str, p: Palette) -> egui::Response {
+    let enabled = ui.is_enabled();
+    let fg = if enabled { p.text } else { p.muted };
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), body(), fg);
+    let width = 12.0 + 18.0 + 6.0 + galley.size().x + 14.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, CONTROL_HEIGHT), Sense::click());
+    let fill = if response.hovered() && enabled { p.control_hover } else { p.control };
+    ui.painter().rect(rect, CONTROL_RADIUS, fill, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    paint_icon(ui.painter(), pos2(rect.left() + 21.0, rect.center().y), icon, fg);
+    ui.painter().galley(pos2(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0), galley, fg);
+    if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
+}
+
+/// A small bordered square button holding one icon.
+pub fn square_icon_button(ui: &mut egui::Ui, icon: Icon, on: bool, p: Palette) -> egui::Response {
+    let enabled = ui.is_enabled();
+    let (rect, response) = ui.allocate_exact_size(vec2(CONTROL_HEIGHT, CONTROL_HEIGHT), Sense::click());
+    let (fill, fg) = if on {
+        (p.accent_soft, p.accent_text)
+    } else if response.hovered() && enabled {
+        (p.control_hover, p.text)
+    } else {
+        (p.control, if enabled { p.text } else { p.muted })
+    };
+    ui.painter().rect(rect, CONTROL_RADIUS, fill, Stroke::new(1.0, if on { p.accent } else { p.border }), StrokeKind::Inside);
+    paint_icon(ui.painter(), rect.center(), icon, fg);
+    if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
+}
+
+/// A small selectable label, as used for the view presets.
+pub fn chip(ui: &mut egui::Ui, text: &str, selected: bool, p: Palette) -> egui::Response {
+    let fg = if selected { p.accent_text } else { p.text };
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::new(13.0, semibold()), fg);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 20.0, CHIP_HEIGHT), Sense::click());
+    let fill = if selected {
+        p.accent_soft
+    } else if response.hovered() {
+        p.track
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, CONTROL_RADIUS - 2, fill);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, fg);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A round colour swatch, ringed when chosen.
+pub fn swatch(ui: &mut egui::Ui, color: Color32, selected: bool, p: Palette) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(SWATCH + 4.0, SWATCH + 4.0), Sense::click());
+    let c = rect.center();
+    if selected {
+        ui.painter().circle_stroke(c, SWATCH / 2.0 + 1.5, Stroke::new(2.0, p.accent));
+    }
+    ui.painter().circle(c, SWATCH / 2.0 - 2.0, color, Stroke::new(1.0, p.border));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A swatch in three colours: "use the file's own colours".
+pub fn file_colors_swatch(ui: &mut egui::Ui, selected: bool, p: Palette) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(SWATCH + 4.0, SWATCH + 4.0), Sense::click());
+    let c = rect.center();
+    if selected {
+        ui.painter().circle_stroke(c, SWATCH / 2.0 + 1.5, Stroke::new(2.0, p.accent));
+    }
+    let r = SWATCH / 2.0 - 2.0;
+    for (k, idx) in [2usize, 3, 0].iter().enumerate() {
+        let [cr, cg, cb] = MODEL_COLORS[*idx].1;
+        let a0 = k as f32 / 3.0 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+        let mut pts = vec![c];
+        for s in 0..=12 {
+            let a = a0 + s as f32 / 12.0 * std::f32::consts::TAU / 3.0;
+            pts.push(c + vec2(a.cos() * r, a.sin() * r));
+        }
+        ui.painter().add(Shape::convex_polygon(pts, Color32::from_rgb(cr, cg, cb), Stroke::NONE));
+    }
+    ui.painter().circle_stroke(c, r, Stroke::new(1.0, p.border));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A label on the left and its value on the right, on one row.
+pub fn stat_row(ui: &mut egui::Ui, label: &str, value: &str, p: Palette) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), STAT_ROW_HEIGHT), Sense::hover());
+    let painter = ui.painter();
+    painter.text(rect.left_center(), egui::Align2::LEFT_CENTER, label, body(), p.muted);
+    painter.text(rect.right_center(), egui::Align2::RIGHT_CENTER, value, body(), p.text);
+}
+
+/// The empty state's picture: a wireframe cube standing on a grid, drawn
+/// in the accent colour.
+pub fn paint_cube_motif(painter: &egui::Painter, centre: Pos2, size: f32, p: Palette) {
+    let s = size / 2.0;
+    let iso = |x: f32, y: f32, z: f32| centre + vec2((x - y) * 0.866 * s, ((x + y) * 0.5 - z * 1.1) * s);
+    // Grid under the cube.
+    let grid = Stroke::new(1.0, p.muted.gamma_multiply(0.35));
+    for i in -3..=3 {
+        let t = i as f32 * 0.4;
+        painter.line_segment([iso(t, -1.2, -0.6), iso(t, 1.2, -0.6)], grid);
+        painter.line_segment([iso(-1.2, t, -0.6), iso(1.2, t, -0.6)], grid);
+    }
+    let v = |x: f32, y: f32, z: f32| iso(x * 0.75, y * 0.75, z * 0.75 - 0.15);
+    let corners = [
+        v(-1.0, -1.0, -0.6),
+        v(1.0, -1.0, -0.6),
+        v(1.0, 1.0, -0.6),
+        v(-1.0, 1.0, -0.6),
+        v(-1.0, -1.0, 1.4),
+        v(1.0, -1.0, 1.4),
+        v(1.0, 1.0, 1.4),
+        v(-1.0, 1.0, 1.4),
+    ];
+    // Faces seen from the front, filled softly, then the edges.
+    for face in [[4usize, 5, 6, 7], [1, 2, 6, 5], [2, 3, 7, 6]] {
+        let pts: Vec<Pos2> = face.iter().map(|&i| corners[i]).collect();
+        painter.add(Shape::convex_polygon(pts, p.accent_soft, Stroke::NONE));
+    }
+    let hidden = Stroke::new(1.2, p.accent.gamma_multiply(0.35));
+    let edge = Stroke::new(2.0, p.accent);
+    for (a, b) in [(0, 1), (0, 3), (0, 4)] {
+        painter.line_segment([corners[a], corners[b]], hidden);
+    }
+    for (a, b) in [(1, 2), (2, 3), (4, 5), (5, 6), (6, 7), (7, 4), (1, 5), (2, 6), (3, 7)] {
+        painter.line_segment([corners[a], corners[b]], edge);
+    }
+}
+
+/// The X, Y and Z axes as seen by the camera; `dirs` are their screen
+/// directions (y down) with length up to 1.
+pub fn paint_axes(painter: &egui::Painter, centre: Pos2, dirs: [Vec2; 3]) {
+    let mut order = [0usize, 1, 2];
+    // Draw the axis pointing away first so the nearer ones sit on top.
+    order.sort_by(|a, b| dirs[*a].length().total_cmp(&dirs[*b].length()));
+    for &i in &order {
+        let end = centre + dirs[i] * AXIS_LENGTH;
+        painter.line_segment([centre, end], Stroke::new(2.0, AXIS_COLORS[i]));
+        painter.circle_filled(end, 8.5, AXIS_COLORS[i]);
+        let label = ["X", "Y", "Z"][i];
+        painter.text(end, egui::Align2::CENTER_CENTER, label, FontId::new(11.5, semibold()), Color32::WHITE);
+    }
 }
 
 /// WCAG 2 contrast ratio between two colours (1 to 21).

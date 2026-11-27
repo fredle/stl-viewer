@@ -217,7 +217,7 @@ pub fn damaged(mesh: &Mesh) -> Mesh {
         })
         .collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut drop: Vec<usize> = near.iter().take(10).map(|&(_, t)| t).collect();
+    let mut drop: Vec<usize> = near.iter().take(28).map(|&(_, t)| t).collect();
     drop.sort_unstable();
     for &t in drop.iter().rev() {
         m.indices.drain(t * 3..t * 3 + 3);

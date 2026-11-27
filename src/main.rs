@@ -13,6 +13,7 @@ mod demo;
 mod export;
 mod feedback;
 mod formats;
+mod license;
 mod math;
 mod mesh;
 mod scene;
@@ -20,6 +21,7 @@ mod settings;
 mod shots;
 mod snapshot;
 mod theme;
+mod viewport;
 mod update;
 
 fn main() {

@@ -73,15 +73,6 @@ pub fn transform_point(m: &Mat4, p: Vec3) -> Vec3 {
     [v[0], v[1], v[2]]
 }
 
-/// `m * (v, 0)`: a direction, ignoring translation.
-pub fn transform_dir(m: &Mat4, v: Vec3) -> Vec3 {
-    [
-        m[0][0] * v[0] + m[1][0] * v[1] + m[2][0] * v[2],
-        m[0][1] * v[0] + m[1][1] * v[1] + m[2][1] * v[2],
-        m[0][2] * v[0] + m[1][2] * v[1] + m[2][2] * v[2],
-    ]
-}
-
 pub fn perspective(fov_y: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
     let f = 1.0 / (fov_y / 2.0).tan();
     let nf = 1.0 / (near - far);

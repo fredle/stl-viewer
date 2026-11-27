@@ -383,9 +383,6 @@ impl Stats {
         math::scale(math::add(self.min, self.max), 0.5)
     }
 
-    pub fn radius(&self) -> f32 {
-        (math::length(math::sub(self.max, self.min)) * 0.5).max(1e-6)
-    }
 }
 
 pub fn stats(mesh: &Mesh) -> Stats {

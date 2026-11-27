@@ -78,11 +78,6 @@ impl Placement {
         math::add(mesh::mat3_apply(&mesh::mat3_transpose(&self.orientation), q), self.centre)
     }
 
-    /// Centre of the world bounding box.
-    pub fn world_centre(&self) -> Vec3 {
-        [0.0, 0.0, self.size[2] / 2.0]
-    }
-
     pub fn radius(&self) -> f32 {
         (math::length(self.size) / 2.0).max(1e-4)
     }

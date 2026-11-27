@@ -113,22 +113,13 @@ impl Camera {
         math::mul(&self.projection(aspect, scene_radius), &self.view())
     }
 
-    /// Looks at a sphere so it fills the view with a little room around it.
-    pub fn fit(&mut self, centre: Vec3, radius: f32, aspect: f32) {
-        self.target = centre;
-        let half_v = self.fov_y / 2.0;
-        let half_h = (half_v.tan() * aspect.max(0.2)).atan();
-        let half = half_v.min(half_h);
-        self.distance = radius.max(1e-4) / half.sin() * 1.08;
-    }
-
     /// Looks at a box from the current angle, as close as keeps all eight
     /// corners in view with a margin.
     pub fn fit_box(&mut self, min: Vec3, max: Vec3, aspect: f32) {
         let centre = math::scale(math::add(min, max), 0.5);
         self.target = centre;
         let (dir, right, up) = (self.direction(), self.right(), self.up());
-        let tan_v = (self.fov_y / 2.0).tan() * 0.86;
+        let tan_v = (self.fov_y / 2.0).tan() * 0.9;
         let tan_h = tan_v * aspect.max(0.2);
         let mut distance: f32 = 1e-4;
         for i in 0..8 {
@@ -242,11 +233,14 @@ mod tests {
     }
 
     #[test]
-    fn fit_shows_the_whole_sphere() {
+    fn fit_shows_the_whole_box() {
         let mut c = Camera::default();
-        c.fit([0.0; 3], 10.0, 1.0);
-        let half = c.fov_y / 2.0;
-        assert!(c.distance * half.sin() > 10.0);
+        c.set_preset(ViewPreset::Front);
+        c.fit_box([-10.0, -1.0, 0.0], [10.0, 1.0, 5.0], 1.0);
+        assert_eq!(c.target, [0.0, 0.0, 2.5]);
+        // The box's half width fits inside the half field of view.
+        let half = (c.fov_y / 2.0).tan();
+        assert!(10.0 / (c.distance - 1.0) < half);
         assert!(c.distance < 60.0);
     }
 
