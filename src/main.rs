@@ -8,7 +8,11 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod export;
 mod feedback;
+mod formats;
+mod math;
+mod mesh;
 mod settings;
 mod shots;
 mod theme;

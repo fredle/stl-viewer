@@ -6,10 +6,15 @@ description = "Open STL, 3MF, OBJ and GLB models in a second, now that 3D Viewer
 repository = "https://github.com/fredle/stl-viewer"
 
 [dependencies]
+base64 = "0.23.1"
+ed25519-dalek = "3.0.0"
 eframe = { version = "0.36.2", default-features = false, features = ["glow", "default_fonts"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+rfd = "0.18.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 velopack = "1.2"
+zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 # Already in the build through velopack; used to send in-app feedback.
 ureq = "3"
 
