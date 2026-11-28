@@ -2426,6 +2426,7 @@ dependencies = [
  "serde_json",
  "ureq",
  "velopack",
+ "windows",
  "winresource",
  "zip",
 ]
