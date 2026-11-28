@@ -12,10 +12,10 @@
 
 Add-Type -AssemblyName System.Drawing
 
-# The tile's gradient, top-left to bottom-right: the app's accent, lighter to
-# deeper. Keep them close in hue; the mark on top is white.
-$TileTop    = [System.Drawing.Color]::FromArgb(255, 242, 124, 62)
-$TileBottom = [System.Drawing.Color]::FromArgb(255, 194, 65, 12)
+# The tile, top-left to bottom-right: the app's accent, kept within a shade
+# so it reads as flat. The mark on top carries the tones.
+$TileTop    = [System.Drawing.Color]::FromArgb(255, 220, 92, 32)
+$TileBottom = [System.Drawing.Color]::FromArgb(255, 206, 80, 24)
 
 function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
     $p = [System.Drawing.Drawing2D.GraphicsPath]::new()
@@ -28,43 +28,32 @@ function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$
     $p
 }
 
-# Draws the mark: one simple white shape that says what the app does, made of
-# a few thick filled forms so it survives at 16 px. No letters, no initials,
-# no thin lines, no more than three elements.
-#   $g      the Graphics to draw on (anti-aliased)
-#   $left, $top, $size   the square the mark must stay inside
-# The mark: a cube seen from above a corner, its three visible faces in
-# white at three strengths so it reads as solid even at 16 px.
 function Draw-Mark($g, [single]$left, [single]$top, [single]$size) {
-    $cx = $left + $size / 2; $cy = $top + $size / 2
-    $r = $size * 0.5; $k = 0.866
-    $T  = [System.Drawing.PointF]::new($cx, $cy - $r)
-    $UR = [System.Drawing.PointF]::new($cx + $r * $k, $cy - $r / 2)
-    $LR = [System.Drawing.PointF]::new($cx + $r * $k, $cy + $r / 2)
-    $B  = [System.Drawing.PointF]::new($cx, $cy + $r)
-    $LL = [System.Drawing.PointF]::new($cx - $r * $k, $cy + $r / 2)
-    $UL = [System.Drawing.PointF]::new($cx - $r * $k, $cy - $r / 2)
-    $C  = [System.Drawing.PointF]::new($cx, $cy)
-    $gap = $size * 0.03
-    $faces = @(
-        @(255, @($T, $UR, $C, $UL)),
-        @(215, @($UL, $C, $B, $LL)),
-        @(165, @($C, $UR, $LR, $B))
-    )
-    foreach ($face in $faces) {
-        $pts = $face[1]
-        $mx = ($pts | Measure-Object -Property X -Average).Average
-        $my = ($pts | Measure-Object -Property Y -Average).Average
-        # Pull each face in a little so a thin seam of the tile shows between faces.
-        $shrunk = foreach ($p in $pts) {
-            $dx = $p.X - $mx; $dy = $p.Y - $my; $len = [math]::Sqrt($dx * $dx + $dy * $dy)
-            [System.Drawing.PointF]::new($p.X - $dx / $len * $gap, $p.Y - $dy / $len * $gap)
-        }
-        $brush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb($face[0], 255, 255, 255))
-        $g.FillPolygon($brush, [System.Drawing.PointF[]]$shrunk)
-        $brush.Dispose()
+    # A solid built from triangles: each face of the block is split into two
+    # facets, which is what an STL mesh is. Six tones, lit from the top left.
+    function P([single]$u, [single]$v) { [System.Drawing.PointF]::new($left + $u * $size, $top + $v * $size) }
+    function B([int]$r, [int]$gr, [int]$b) { [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, $r, $gr, $b)) }
+    $c = P 0.5 0.5
+    # Hexagon corners, clockwise from the top.
+    $v = @((P 0.5 0.0), (P 0.933 0.25), (P 0.933 0.75), (P 0.5 1.0), (P 0.067 0.75), (P 0.067 0.25))
+    $tones = @(
+        (B 255 244 236),   # top face, right half
+        (B 122 36 6),      # right face, upper facet
+        (B 150 46 8),      # right face, lower facet
+        (B 255 196 150),   # left face, lower facet
+        (B 255 214 178),   # left face, upper facet
+        (B 255 255 255))   # top face, left half
+    for ($i = 0; $i -lt 6; $i++) {
+        $g.FillPolygon($tones[$i], [System.Drawing.PointF[]]@($c, $v[$i], $v[($i + 1) % 6]))
     }
+    # Facet edges in the tile's colour, so the triangles read at small sizes.
+    $pen = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255, 214, 88, 30), [single]($size * 0.035))
+    $pen.LineJoin = 'Round'
+    for ($i = 0; $i -lt 6; $i++) { $g.DrawLine($pen, $c, $v[$i]) }
+    $pen.Dispose()
+    foreach ($b in $tones) { $b.Dispose() }
 }
+
 # ------------------------------------------------------- Factory plumbing
 
 function New-IconBitmap([int]$size, [bool]$rounded) {
