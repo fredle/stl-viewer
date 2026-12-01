@@ -112,6 +112,11 @@ impl Lang {
 
     /// The language Windows is displayed in.
     pub fn system() -> Lang {
+        // `--lang <locale>` is for checking a layout in another language.
+        let args: Vec<String> = std::env::args().collect();
+        if let Some(pair) = args.windows(2).find(|w| w[0] == "--lang") {
+            return Lang::from_locale(&pair[1]);
+        }
         use windows::Win32::Globalization::GetUserDefaultLocaleName;
         let mut buffer = [0u16; 85];
         let len = unsafe { GetUserDefaultLocaleName(&mut buffer) };

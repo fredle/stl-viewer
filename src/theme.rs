@@ -534,6 +534,33 @@ pub fn progress_track(painter: &egui::Painter, rect: Rect, fraction: Option<f32>
     }
 }
 
+/// Where each choice sits on a track: (offset, width). Equal cells, unless a
+/// long translation would be cut off in one, then cells follow their text.
+fn cell_spans(ui: &egui::Ui, labels: &[&str], total: f32) -> Vec<(f32, f32)> {
+    let n = labels.len().max(1);
+    let equal = total / n as f32;
+    let wanted: Vec<f32> = labels
+        .iter()
+        .map(|l| ui.painter().layout_no_wrap((*l).to_owned(), FontId::new(13.5, semibold()), Color32::WHITE).size().x + 16.0)
+        .collect();
+    let sum: f32 = wanted.iter().sum();
+    let widths: Vec<f32> = if wanted.iter().any(|w| *w > equal) && sum <= total {
+        let extra = (total - sum) / n as f32;
+        wanted.iter().map(|w| w + extra).collect()
+    } else {
+        vec![equal; n]
+    };
+    let mut left = 0.0;
+    widths
+        .into_iter()
+        .map(|w| {
+            let span = (left, w);
+            left += w;
+            span
+        })
+        .collect()
+}
+
 /// Choices side by side on one track; the chosen one is filled with the
 /// accent, which slides when the choice changes. Returns the newly chosen
 /// index, if any.
@@ -542,16 +569,21 @@ pub fn segmented(ui: &mut egui::Ui, id: egui::Id, labels: &[&str], selected: usi
     let (rect, _) = ui.allocate_exact_size(vec2(width, CONTROL_HEIGHT), Sense::hover());
     let enabled = ui.is_enabled();
     ui.painter().rect_filled(rect, CONTROL_RADIUS, p.track);
-    let n = labels.len().max(1) as f32;
     let inner = rect.shrink(3.0);
-    let seg_w = inner.width() / n;
+    let cells = cell_spans(ui, labels, inner.width());
     let slide = ui.ctx().animate_value_with_time(id, selected as f32, 0.15);
-    let knob = Rect::from_min_size(pos2(inner.left() + seg_w * slide, inner.top()), vec2(seg_w, inner.height()));
+    let (from, to) = (slide.floor().max(0.0) as usize, slide.ceil().max(0.0) as usize);
+    let (from, to) = (from.min(cells.len() - 1), to.min(cells.len() - 1));
+    let frac = slide - slide.floor();
+    let knob_left = cells[from].0 + (cells[to].0 - cells[from].0) * frac;
+    let knob_w = cells[from].1 + (cells[to].1 - cells[from].1) * frac;
+    let knob = Rect::from_min_size(pos2(inner.left() + knob_left, inner.top()), vec2(knob_w, inner.height()));
     let knob_fill = if enabled { p.accent } else { p.muted };
     ui.painter().rect_filled(knob, CONTROL_RADIUS - 2, knob_fill);
     let mut chosen = None;
     for (i, label) in labels.iter().enumerate() {
-        let cell = Rect::from_min_size(pos2(inner.left() + seg_w * i as f32, inner.top()), vec2(seg_w, inner.height()));
+        let (left, width) = cells[i];
+        let cell = Rect::from_min_size(pos2(inner.left() + left, inner.top()), vec2(width, inner.height()));
         let response = ui.interact(cell, id.with(i), Sense::click());
         if response.clicked() && i != selected {
             chosen = Some(i);
