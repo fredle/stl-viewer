@@ -15,6 +15,7 @@ mod demo;
 mod export;
 mod feedback;
 mod formats;
+mod i18n;
 mod license;
 mod math;
 mod mesh;

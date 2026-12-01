@@ -47,6 +47,9 @@ pub struct Settings {
     pub conversions_day: u32,
     #[serde(default)]
     pub conversions_used: u32,
+    /// Display language; `None` follows Windows.
+    #[serde(default)]
+    pub language: Option<crate::i18n::Lang>,
 }
 
 fn default_true() -> bool {
@@ -70,6 +73,7 @@ impl Default for Settings {
             license_key: String::new(),
             conversions_day: 0,
             conversions_used: 0,
+            language: None,
         }
     }
 }

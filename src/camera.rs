@@ -26,18 +26,6 @@ pub const PRESETS: [ViewPreset; 7] = [
 ];
 
 impl ViewPreset {
-    pub fn label(self) -> &'static str {
-        match self {
-            ViewPreset::Front => "Front",
-            ViewPreset::Back => "Back",
-            ViewPreset::Left => "Left",
-            ViewPreset::Right => "Right",
-            ViewPreset::Top => "Top",
-            ViewPreset::Bottom => "Bottom",
-            ViewPreset::Iso => "3D",
-        }
-    }
-
     /// (yaw, pitch) in radians.
     fn angles(self) -> (f32, f32) {
         use std::f32::consts::FRAC_PI_2;

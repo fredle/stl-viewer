@@ -16,17 +16,6 @@ pub enum DisplayMode {
 
 pub const DISPLAY_MODES: [DisplayMode; 4] = [DisplayMode::Solid, DisplayMode::Edges, DisplayMode::Wireframe, DisplayMode::SeeThrough];
 
-impl DisplayMode {
-    pub fn label(self) -> &'static str {
-        match self {
-            DisplayMode::Solid => "Solid",
-            DisplayMode::Edges => "Edges",
-            DisplayMode::Wireframe => "Wire",
-            DisplayMode::SeeThrough => "X-ray",
-        }
-    }
-}
-
 /// How the model is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {

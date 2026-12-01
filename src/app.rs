@@ -11,11 +11,12 @@ use eframe::egui::{self, Align, Color32, Layout, Pos2, Rect, RichText, Sense, St
 
 use crate::camera::{Camera, PRESETS, ViewPreset};
 use crate::export::{EXPORT_FORMATS, ExportFormat};
-use crate::formats::{self, Format};
+use crate::formats::{self, Format, LoadError};
+use crate::i18n::{Lang, Strings, fill};
 use crate::license;
 use crate::math::{self, Vec3};
 use crate::mesh::{self, Axis, Check, Mat3, Mesh, Shading, Stats};
-use crate::scene::{DISPLAY_MODES, Look, Placement};
+use crate::scene::{DISPLAY_MODES, DisplayMode, Look, Placement};
 use crate::shots::Shots;
 use crate::theme::{self, Icon, Palette};
 use crate::viewport::{self, GpuData};
@@ -135,33 +136,56 @@ pub fn size_text(bytes: u64) -> String {
         b if b >= 1 << 30 => format!("{:.1} GB", b as f64 / (1u64 << 30) as f64),
         b if b >= 1 << 20 => format!("{:.1} MB", b as f64 / (1u64 << 20) as f64),
         b if b >= 1 << 10 => format!("{:.0} KB", b as f64 / 1024.0),
-        b => format!("{b} bytes"),
+        b => format!("{b} B"),
     }
 }
 
 /// What the print check says, in a few words.
-pub fn check_summary(c: &Check) -> (String, bool) {
+pub fn check_summary(c: &Check, t: &Strings) -> (String, bool) {
     if c.is_clean() {
-        return ("Watertight".to_owned(), true);
+        return (t.check_ok.to_owned(), true);
     }
     if c.inside_out {
-        return ("Faces point inwards".to_owned(), false);
+        return (t.check_inside_out.to_owned(), false);
     }
-    let mut parts = Vec::new();
-    if c.open_edges > 0 {
-        parts.push("has holes");
+    let text = match (c.open_edges > 0, c.flipped_faces > 0) {
+        (true, true) => t.check_holes_flipped,
+        (true, false) => t.check_holes,
+        (false, true) => t.check_flipped,
+        (false, false) => t.check_nonmanifold,
+    };
+    (text.to_owned(), false)
+}
+
+/// A load failure in the user's language.
+fn load_error_text(t: &Strings, e: &LoadError) -> String {
+    match e {
+        LoadError::Io(e) => fill(t.err_read, &[("e", e)]),
+        LoadError::Unsupported => t.err_unsupported.to_owned(),
+        LoadError::Invalid(why) => fill(t.err_damaged, &[("e", why)]),
+        LoadError::Empty => t.err_empty.to_owned(),
     }
-    if c.flipped_faces > 0 {
-        parts.push("flipped faces");
+}
+
+fn mode_label(t: &Strings, mode: DisplayMode) -> &'static str {
+    match mode {
+        DisplayMode::Solid => t.mode_solid,
+        DisplayMode::Edges => t.mode_edges,
+        DisplayMode::Wireframe => t.mode_wire,
+        DisplayMode::SeeThrough => t.mode_xray,
     }
-    if c.non_manifold_edges > 0 && parts.is_empty() {
-        parts.push("non-manifold edges");
+}
+
+fn preset_label(t: &Strings, preset: ViewPreset) -> &'static str {
+    match preset {
+        ViewPreset::Front => t.view_front,
+        ViewPreset::Back => t.view_back,
+        ViewPreset::Left => t.view_left,
+        ViewPreset::Right => t.view_right,
+        ViewPreset::Top => t.view_top,
+        ViewPreset::Bottom => t.view_bottom,
+        ViewPreset::Iso => "3D",
     }
-    let mut s = parts.join(", ");
-    if let Some(first) = s.get_mut(0..1) {
-        first.make_ascii_uppercase();
-    }
-    (s, false)
 }
 
 /// Everything the loader thread hands over, ready to show.
@@ -182,7 +206,7 @@ fn prepare(mesh: Mesh) -> Prepared {
 enum LoadMsg {
     Ready(Box<Prepared>, Duration),
     Checked(Check),
-    Failed(String),
+    Failed(LoadError),
 }
 
 struct Loading {
@@ -222,6 +246,8 @@ pub struct App {
     version: String,
     shots: Option<Shots>,
     feedback: crate::feedback::Feedback,
+    lang: Lang,
+    t: &'static Strings,
     renderer: viewport::Shared,
     model: Option<Model>,
     loading: Option<Loading>,
@@ -246,19 +272,26 @@ pub struct App {
 impl App {
     fn new(args: &[String], ctx: &egui::Context) -> Self {
         theme::apply(ctx);
-        theme::install_fonts(ctx);
         // For checking both looks without changing Windows' setting.
         if let Some(theme) = crate::shots::theme_from_args(args) {
             ctx.set_theme(theme);
         }
         let shots = Shots::from_args(args);
         let settings = crate::settings::load();
+        let lang = settings.language.unwrap_or_else(Lang::system);
+        theme::install_fonts(ctx, &[lang, Lang::system()]);
         let licensed_to = license::verify(&settings.license_key);
         let mut app = Self {
             settings,
             version: crate::update::current_version(),
             shots,
-            feedback: Default::default(),
+            feedback: {
+                let mut f = crate::feedback::Feedback::default();
+                f.set_texts(lang.feedback_texts());
+                f
+            },
+            lang,
+            t: lang.strings(),
             renderer: Arc::new(Mutex::new(viewport::Renderer::default())),
             model: None,
             loading: None,
@@ -290,6 +323,18 @@ impl App {
         app
     }
 
+    fn set_language(&mut self, lang: Lang, ctx: &egui::Context) {
+        self.feedback.set_texts(lang.feedback_texts());
+        self.lang = lang;
+        self.t = lang.strings();
+        theme::install_fonts(ctx, &[lang, Lang::system()]);
+        self.settings.language = Some(lang);
+        self.save();
+        if let Some(m) = &self.model {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{} - 3D Viewer", m.name)));
+        }
+    }
+
     /// Saves settings, except in screenshot mode.
     fn save(&self) {
         if self.shots.is_none() {
@@ -301,7 +346,7 @@ impl App {
 
     fn open(&mut self, path: PathBuf, ctx: &egui::Context) {
         if Format::from_path(&path).is_none() {
-            self.notice = Some((Notice::Failed(formats::LoadError::Unsupported.to_string()), ctx.input(|i| i.time)));
+            self.notice = Some((Notice::Failed(self.t.err_unsupported.to_owned()), ctx.input(|i| i.time)));
             return;
         }
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -321,7 +366,7 @@ impl App {
                     let _ = tx.send(LoadMsg::Checked(mesh::check(&mesh, volume)));
                 }
                 Err(e) => {
-                    let _ = tx.send(LoadMsg::Failed(e.to_string()));
+                    let _ = tx.send(LoadMsg::Failed(e));
                 }
             }
             ctx2.request_repaint();
@@ -383,6 +428,7 @@ impl App {
                 }
                 Ok(LoadMsg::Failed(e)) => {
                     self.loading = None;
+                    let e = load_error_text(self.t, &e);
                     if self.model.is_some() {
                         self.notice = Some((Notice::Failed(e), ctx.input(|i| i.time)));
                     } else {
@@ -424,8 +470,8 @@ impl App {
             return;
         }
         let mut dialog = rfd::FileDialog::new()
-            .set_title("Open a 3D model")
-            .add_filter("3D models", formats::EXTENSIONS);
+            .set_title(self.t.dlg_open)
+            .add_filter(self.t.dlg_models, formats::EXTENSIONS);
         if let Some(dir) = self.model.as_ref().and_then(|m| m.path.as_ref()).and_then(|p| p.parent()) {
             dialog = dialog.set_directory(dir);
         }
@@ -482,8 +528,8 @@ impl App {
         }
         let stem = Path::new(&m.name).file_stem().map_or("model".into(), |s| s.to_string_lossy().into_owned());
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Save a picture of the model")
-            .add_filter("PNG image", &["png"])
+            .set_title(self.t.dlg_save_picture)
+            .add_filter(self.t.dlg_png, &["png"])
             .set_file_name(format!("{stem}.png"))
             .save_file()
         else {
@@ -494,6 +540,7 @@ impl App {
         let (mesh, shading, check) = (m.mesh.clone(), m.shading.clone(), m.check.clone());
         let (placement, camera, look) = (m.placement(), self.camera, self.look(ctx));
         let transparent = self.settings.snapshot_transparent;
+        let t = self.t;
         let (tx, rx) = mpsc::channel();
         let ctx2 = ctx.clone();
         std::thread::spawn(move || {
@@ -510,12 +557,12 @@ impl App {
             });
             let result = crate::snapshot::png(width, height, rgba)
                 .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
-                .map(|_| format!("Saved {}", path.file_name().unwrap_or_default().to_string_lossy()))
-                .map_err(|e| format!("The picture could not be saved: {e}"));
+                .map(|_| fill(t.saved, &[("name", &path.file_name().unwrap_or_default().to_string_lossy())]))
+                .map_err(|e| fill(t.picture_failed, &[("e", &e)]));
             let _ = tx.send(result);
             ctx2.request_repaint();
         });
-        self.task = Some(("Saving picture".to_owned(), rx));
+        self.task = Some((self.t.saving_picture.to_owned(), rx));
     }
 
     fn conversions_left(&self) -> Option<u32> {
@@ -530,7 +577,7 @@ impl App {
         }
         let stem = Path::new(&m.name).file_stem().map_or("model".into(), |s| s.to_string_lossy().into_owned());
         let mut dialog = rfd::FileDialog::new()
-            .set_title(format!("Save as {}", format.label()))
+            .set_title(fill(self.t.dlg_save_as, &[("fmt", format.label())]))
             .add_filter(format.label(), &[format.extension()])
             .set_file_name(format!("{stem}.{}", format.extension()));
         if let Some(dir) = m.path.as_ref().and_then(|p| p.parent()) {
@@ -538,16 +585,17 @@ impl App {
         }
         let Some(path) = dialog.save_file() else { return };
         if m.path.as_deref() == Some(path.as_path()) {
-            self.notice = Some((Notice::Failed("Choose a different name: that is the file you have open.".to_owned()), ctx.input(|i| i.time)));
+            self.notice = Some((Notice::Failed(self.t.choose_other.to_owned()), ctx.input(|i| i.time)));
             return;
         }
         let (mesh, orientation) = (m.mesh.clone(), m.orientation);
+        let t = self.t;
         let (tx, rx) = mpsc::channel();
         let ctx2 = ctx.clone();
         std::thread::spawn(move || {
             let result = crate::export::export(&mesh, &orientation, format, &path)
-                .map(|_| format!("Saved {}", path.file_name().unwrap_or_default().to_string_lossy()))
-                .map_err(|e| format!("The {} file could not be saved: {e}", format.label()));
+                .map(|_| fill(t.saved, &[("name", &path.file_name().unwrap_or_default().to_string_lossy())]))
+                .map_err(|e| fill(t.file_failed, &[("fmt", format.label()), ("e", &e.to_string())]));
             let _ = tx.send(result);
             ctx2.request_repaint();
         });
@@ -556,7 +604,7 @@ impl App {
         self.settings.conversions_day = today;
         self.settings.conversions_used = used + 1;
         self.save();
-        self.task = Some((format!("Saving {}", format.label()), rx));
+        self.task = Some((fill(self.t.saving_fmt, &[("fmt", format.label())]), rx));
     }
 
     fn rotate(&mut self, axis: Axis) {
@@ -656,20 +704,21 @@ impl App {
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         let p = theme::palette(ui.ctx());
+        let t = self.t;
         let ctx = ui.ctx().clone();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if ui
-                .add(theme::primary_button(p, "Open model", true, 140.0))
+                .add(theme::primary_button(p, t.open_model, true, 140.0))
                 .on_hover_text("Ctrl+O")
                 .clicked()
             {
                 self.pick_file(&ctx);
             }
-            let recent = theme::icon_text_button(ui, Icon::Clock, "Recent", p);
+            let recent = theme::icon_text_button(ui, Icon::Clock, t.recent, p);
             egui::Popup::menu(&recent).width(360.0).show(|ui| {
                 if self.settings.recent.is_empty() {
-                    ui.label(RichText::new("Files you open appear here.").color(p.muted));
+                    ui.label(RichText::new(t.recent_empty).color(p.muted));
                 }
                 let mut chosen = None;
                 for path in &self.settings.recent {
@@ -690,13 +739,13 @@ impl App {
             ui.add_space(4.0);
             ui.add_enabled_ui(has_path, |ui| {
                 if theme::square_icon_button(ui, Icon::ChevronLeft, false, p)
-                    .on_hover_text("Previous model in this folder (Left arrow)")
+                    .on_hover_text(t.prev_model)
                     .clicked()
                 {
                     self.step_file(-1, &ctx);
                 }
                 if theme::square_icon_button(ui, Icon::ChevronRight, false, p)
-                    .on_hover_text("Next model in this folder (Right arrow)")
+                    .on_hover_text(t.next_model)
                     .clicked()
                 {
                     self.step_file(1, &ctx);
@@ -713,7 +762,8 @@ impl App {
                     if m.file_size > 0 {
                         detail.push_str(&format!("  ·  {}", size_text(m.file_size)));
                     }
-                    detail.push_str(&format!("  ·  opened in {:.1} s", m.load_time.as_secs_f32().max(0.1)));
+                    detail.push_str("  ·  ");
+                    detail.push_str(&fill(t.opened_in, &[("n", &format!("{:.1}", m.load_time.as_secs_f32().max(0.1)))]));
                     ui.label(RichText::new(detail).font(theme::small()).color(p.muted));
                 });
             }
@@ -721,20 +771,20 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let enabled = self.model.is_some() && self.task.is_none();
                 ui.add_enabled_ui(enabled, |ui| {
-                    let convert = theme::icon_text_button(ui, Icon::Export, "Convert", p);
+                    let convert = theme::icon_text_button(ui, Icon::Export, t.convert, p);
                     egui::Popup::menu(&convert).width(220.0).show(|ui| {
-                        theme::section_label(ui, "Save a copy as", p);
+                        theme::section_label(ui, t.save_copy_as, p);
                         let left = self.conversions_left();
                         if let Some(n) = left {
-                            let text = format!("{n} of {} free conversions left today", license::FREE_CONVERSIONS_PER_DAY);
+                            let text = fill(t.free_left, &[("n", &n.to_string()), ("total", &license::FREE_CONVERSIONS_PER_DAY.to_string())]);
                             ui.label(RichText::new(text).font(theme::small()).color(p.muted));
                         }
                         ui.add_enabled_ui(left != Some(0), |ui| {
                             for f in EXPORT_FORMATS {
                                 let label = match f {
-                                    ExportFormat::Stl => "STL, for any slicer",
-                                    ExportFormat::ThreeMf => "3MF, with colours",
-                                    ExportFormat::Obj => "OBJ, with colours",
+                                    ExportFormat::Stl => t.fmt_stl,
+                                    ExportFormat::ThreeMf => t.fmt_3mf,
+                                    ExportFormat::Obj => t.fmt_obj,
                                     ExportFormat::Ply => "PLY",
                                 };
                                 if ui.add(egui::Button::new(RichText::new(label).color(p.text)).frame(false)).clicked() {
@@ -743,19 +793,19 @@ impl App {
                             }
                         });
                     });
-                    let snap = theme::icon_text_button(ui, Icon::Camera, "Save image", p);
+                    let snap = theme::icon_text_button(ui, Icon::Camera, t.save_image, p);
                     egui::Popup::menu(&snap)
                         .width(240.0)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
-                            theme::section_label(ui, "Picture of this view", p);
+                            theme::section_label(ui, t.picture_of_view, p);
                             let mut transparent = self.settings.snapshot_transparent;
-                            if theme::checkbox(ui, &mut transparent, "Transparent background").changed() {
+                            if theme::checkbox(ui, &mut transparent, t.transparent_bg).changed() {
                                 self.settings.snapshot_transparent = transparent;
                                 self.save();
                             }
                             ui.add_space(4.0);
-                            if ui.add(theme::secondary_button(p, "Save as PNG...")).clicked() {
+                            if ui.add(theme::secondary_button(p, t.save_png)).clicked() {
                                 egui::Popup::close_all(&ctx);
                                 self.save_snapshot(&ctx);
                             }
@@ -783,6 +833,7 @@ impl App {
 
     fn side(&mut self, ui: &mut egui::Ui) {
         let p = theme::palette(ui.ctx());
+        let t = self.t;
         let Some(m) = &self.model else { return };
         let inches = self.settings.inches;
         let unit = m.mesh.unit_mm as f64;
@@ -795,7 +846,7 @@ impl App {
             theme::card(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    theme::section_label(ui, "Size", p);
+                    theme::section_label(ui, t.size, p);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.set_max_width(96.0);
                         if let Some(i) = theme::segmented(ui, egui::Id::new("units"), &["mm", "in"], inches as usize, p) {
@@ -805,21 +856,21 @@ impl App {
                     });
                 });
                 ui.add_space(4.0);
-                for (label, v) in [("Width (X)", size[0]), ("Depth (Y)", size[1]), ("Height (Z)", size[2])] {
+                for (label, v) in [(t.width, size[0]), (t.depth, size[1]), (t.height, size[2])] {
                     theme::stat_row(ui, label, &length_text(v as f64 * unit, inches), p);
                 }
-                theme::stat_row(ui, "Volume", &volume_text(stats.volume.abs() * unit.powi(3), inches), p);
-                theme::stat_row(ui, "Surface area", &area_text(stats.area * unit.powi(2), inches), p);
+                theme::stat_row(ui, t.volume, &volume_text(stats.volume.abs() * unit.powi(3), inches), p);
+                theme::stat_row(ui, t.surface_area, &area_text(stats.area * unit.powi(2), inches), p);
             });
             ui.add_space(theme::CARD_GAP - 4.0);
 
             theme::card(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    theme::section_label(ui, "Print check", p);
+                    theme::section_label(ui, t.print_check, p);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &check {
                         Some(c) => {
-                            let (text, ok) = check_summary(c);
+                            let (text, ok) = check_summary(c, t);
                             if ok {
                                 theme::pill(ui, &text, p.success, p.success_soft);
                             } else {
@@ -827,19 +878,19 @@ impl App {
                             }
                         }
                         None => {
-                            theme::pill(ui, "Checking", p.muted, p.track);
+                            theme::pill(ui, t.checking, p.muted, p.track);
                         }
                     });
                 });
                 ui.add_space(4.0);
-                theme::stat_row(ui, "Triangles", &count_text(stats.triangles), p);
+                theme::stat_row(ui, t.triangles, &count_text(stats.triangles), p);
                 if let Some(c) = &check {
-                    theme::stat_row(ui, "Open edges (holes)", &count_text(c.open_edges), p);
-                    theme::stat_row(ui, "Flipped faces", &count_text(c.flipped_faces), p);
-                    theme::stat_row(ui, "Separate parts", &count_text(c.shells), p);
+                    theme::stat_row(ui, t.open_edges, &count_text(c.open_edges), p);
+                    theme::stat_row(ui, t.flipped_faces, &count_text(c.flipped_faces), p);
+                    theme::stat_row(ui, t.separate_parts, &count_text(c.shells), p);
                     if !c.is_clean() {
                         let mut show = self.show_problems;
-                        if theme::checkbox(ui, &mut show, "Highlight problem edges").changed() {
+                        if theme::checkbox(ui, &mut show, t.highlight_problems).changed() {
                             self.show_problems = show;
                         }
                     }
@@ -849,8 +900,8 @@ impl App {
 
             theme::card(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                theme::section_label(ui, "Display", p);
-                let labels: Vec<&str> = DISPLAY_MODES.iter().map(|m| m.label()).collect();
+                theme::section_label(ui, t.display, p);
+                let labels: Vec<&str> = DISPLAY_MODES.iter().map(|m| mode_label(t, *m)).collect();
                 let current = DISPLAY_MODES.iter().position(|m| *m == self.settings.display_mode).unwrap_or(0);
                 if let Some(i) = theme::segmented(ui, egui::Id::new("mode"), &labels, current, p) {
                     self.settings.display_mode = DISPLAY_MODES[i];
@@ -861,15 +912,16 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     if has_colors
                         && theme::file_colors_swatch(ui, self.settings.file_colors, p)
-                            .on_hover_text("The file's own colours")
+                            .on_hover_text(t.file_colors_tip)
                             .clicked()
                     {
                         self.settings.file_colors = true;
                         self.save();
                     }
-                    for (i, (name, [r, g, b])) in theme::MODEL_COLORS.iter().enumerate() {
+                    let color_names = [t.col_orange, t.col_grey, t.col_blue, t.col_green, t.col_ivory, t.col_charcoal];
+                    for (i, (_, [r, g, b])) in theme::MODEL_COLORS.iter().enumerate() {
                         let on = self.settings.model_color == i && !(has_colors && self.settings.file_colors);
-                        if theme::swatch(ui, Color32::from_rgb(*r, *g, *b), on, p).on_hover_text(*name).clicked() {
+                        if theme::swatch(ui, Color32::from_rgb(*r, *g, *b), on, p).on_hover_text(color_names[i]).clicked() {
                             self.settings.model_color = i;
                             self.settings.file_colors = false;
                             self.save();
@@ -878,32 +930,32 @@ impl App {
                 });
                 egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), egui::Id::new("more-options"), false)
                     .show_header(ui, |ui| {
-                        ui.label(RichText::new("More options").font(theme::small()).color(p.accent_text));
+                        ui.label(RichText::new(t.more_options).font(theme::small()).color(p.accent_text));
                     })
                     .body_unindented(|ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Shading").font(theme::small()).color(p.muted));
+                            ui.label(RichText::new(t.shading).font(theme::small()).color(p.muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.set_max_width(150.0);
-                                if let Some(i) = theme::segmented(ui, egui::Id::new("shade"), &["Smooth", "Flat"], (!self.settings.smooth) as usize, p) {
+                                if let Some(i) = theme::segmented(ui, egui::Id::new("shade"), &[t.smooth, t.flat], (!self.settings.smooth) as usize, p) {
                                     self.settings.smooth = i == 0;
                                     self.save();
                                 }
                             });
                         });
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Backdrop").font(theme::small()).color(p.muted));
+                            ui.label(RichText::new(t.backdrop).font(theme::small()).color(p.muted));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.set_max_width(150.0);
                                 let dark = self.dark_backdrop(ui.ctx());
-                                if let Some(i) = theme::segmented(ui, egui::Id::new("backdrop"), &["Light", "Dark"], dark as usize, p) {
+                                if let Some(i) = theme::segmented(ui, egui::Id::new("backdrop"), &[t.light, t.dark], dark as usize, p) {
                                     self.settings.dark_backdrop = Some(i == 1);
                                     self.save();
                                 }
                             });
                         });
                         let mut grid = self.settings.show_grid;
-                        if theme::checkbox(ui, &mut grid, "Ground grid").changed() {
+                        if theme::checkbox(ui, &mut grid, t.ground_grid).changed() {
                             self.settings.show_grid = grid;
                             self.save();
                         }
@@ -913,19 +965,19 @@ impl App {
 
             theme::card(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                theme::section_label(ui, "Measure and cut", p);
+                theme::section_label(ui, t.measure_and_cut, p);
                 ui.horizontal(|ui| {
                     if theme::square_icon_button(ui, Icon::Ruler, self.measuring, p)
-                        .on_hover_text("Click two points on the model")
+                        .on_hover_text(t.measure_tip)
                         .clicked()
                     {
                         self.measuring = !self.measuring;
                         self.points.clear();
                     }
                     let text = match (self.measuring, self.points.len()) {
-                        (false, _) => "Measure a distance".to_owned(),
-                        (true, 0) => "Click the first point".to_owned(),
-                        (true, 1) => "Click the second point".to_owned(),
+                        (false, _) => t.measure.to_owned(),
+                        (true, 0) => t.click_first.to_owned(),
+                        (true, 1) => t.click_second.to_owned(),
                         (true, _) => {
                             let d = math::length(math::sub(self.points[1], self.points[0])) as f64 * unit;
                             length_text(d, inches)
@@ -938,7 +990,7 @@ impl App {
                     let (rect, _) = ui.allocate_exact_size(vec2(theme::CONTROL_HEIGHT, theme::CONTROL_HEIGHT), Sense::hover());
                     theme::paint_icon(ui.painter(), rect.center(), Icon::Section, if self.section_axis.is_some() { p.accent_text } else { p.muted });
                     let current = self.section_axis.map_or(0, |a| a + 1);
-                    if let Some(i) = theme::segmented(ui, egui::Id::new("section"), &["No cut", "X", "Y", "Z"], current, p) {
+                    if let Some(i) = theme::segmented(ui, egui::Id::new("section"), &[t.no_cut, "X", "Y", "Z"], current, p) {
                         self.section_axis = if i == 0 { None } else { Some(i - 1) };
                     }
                 });
@@ -960,6 +1012,7 @@ impl App {
 
     fn view(&mut self, ui: &mut egui::Ui) {
         let p = theme::palette(ui.ctx());
+        let t = self.t;
         let ctx = ui.ctx().clone();
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         self.view_rect = rect;
@@ -1025,7 +1078,7 @@ impl App {
             };
             viewport::add_callback(ui, rect, &self.renderer, frame);
             if let Some(e) = self.renderer.lock().ok().and_then(|r| r.error().map(str::to_owned)) {
-                let text = format!("This PC's graphics driver could not draw the model ({}).", e.lines().next().unwrap_or(""));
+                let text = fill(t.gpu_error, &[("e", e.lines().next().unwrap_or(""))]);
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, theme::body(), p.error);
             }
             self.measure_overlay(ui, rect, aspect, &placement, dark);
@@ -1035,7 +1088,7 @@ impl App {
             let card = Rect::from_center_size(rect.center(), vec2(420.0, 140.0));
             ui.painter().rect(card, theme::CARD_RADIUS, p.surface, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
             theme::paint_icon(ui.painter(), card.left_top() + vec2(32.0, 36.0), Icon::Warning, p.error);
-            ui.painter().text(card.left_top() + vec2(52.0, 36.0), egui::Align2::LEFT_CENTER, "That model could not be opened", theme::title(), p.text);
+            ui.painter().text(card.left_top() + vec2(52.0, 36.0), egui::Align2::LEFT_CENTER, t.cant_open, theme::title(), p.text);
             let galley = ui.painter().layout(err.clone(), theme::body(), p.muted, card.width() - 48.0);
             ui.painter().galley(card.left_top() + vec2(24.0, 62.0), galley, p.muted);
         } else if self.loading.is_none() {
@@ -1045,7 +1098,7 @@ impl App {
         if let Some(loading) = &self.loading {
             let card = Rect::from_center_size(rect.center(), vec2(380.0, 96.0));
             ui.painter().rect(card, theme::CARD_RADIUS, p.surface, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
-            let name = theme::truncated(ui.painter(), &format!("Opening {}", loading.name), theme::body(), p.text, card.width() - 48.0);
+            let name = theme::truncated(ui.painter(), &fill(t.opening, &[("name", &loading.name)]), theme::body(), p.text, card.width() - 48.0);
             ui.painter().galley(card.left_top() + vec2(24.0, 22.0), name, p.text);
             let f = loading.progress.load(Ordering::Relaxed) as f32 / 1000.0;
             let bar = Rect::from_min_size(card.left_top() + vec2(24.0, 58.0), vec2(card.width() - 48.0, 8.0));
@@ -1061,18 +1114,18 @@ impl App {
         let text = theme::backdrop_text(dark);
         let top = rect.center().y - 150.0;
         theme::paint_cube_motif(ui.painter(), pos2(rect.center().x, top + 50.0), 120.0, p);
-        ui.painter().text(pos2(rect.center().x, top + 200.0), egui::Align2::CENTER_CENTER, "Open a 3D model to view it", theme::title(), text);
+        ui.painter().text(pos2(rect.center().x, top + 200.0), egui::Align2::CENTER_CENTER, self.t.empty_title, theme::title(), text);
         ui.painter().text(
             pos2(rect.center().x, top + 230.0),
             egui::Align2::CENTER_CENTER,
-            "Drop an STL, 3MF, OBJ, PLY, GLB, glTF or OFF file here, or press Open model.",
+            self.t.empty_hint,
             theme::body(),
             text,
         );
         if !self.settings.recent.is_empty() {
             let list = Rect::from_min_size(pos2(rect.center().x - 200.0, top + 262.0), vec2(400.0, 200.0));
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list).layout(Layout::top_down(Align::Center)));
-            child.label(RichText::new("Recent").family(theme::semibold()).size(theme::SMALL_SIZE).color(text));
+            child.label(RichText::new(self.t.recent).family(theme::semibold()).size(theme::SMALL_SIZE).color(text));
             let mut chosen = None;
             for path in self.settings.recent.iter().take(5) {
                 let name = Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned());
@@ -1138,6 +1191,7 @@ impl App {
 
     /// The bar of view presets and the turn buttons over the 3D view.
     fn view_controls(&mut self, ui: &mut egui::Ui, rect: Rect, p: Palette) {
+        let t = self.t;
         let bar = Rect::from_min_max(rect.left_bottom() + vec2(12.0, -52.0), rect.right_bottom() + vec2(-12.0, -12.0));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar).layout(Layout::left_to_right(Align::Center)));
         child.spacing_mut().item_spacing.x = 2.0;
@@ -1145,12 +1199,12 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 for preset in PRESETS {
-                    if theme::chip(ui, preset.label(), self.preset == Some(preset), p).clicked() {
+                    if theme::chip(ui, preset_label(t, preset), self.preset == Some(preset), p).clicked() {
                         self.set_preset(preset);
                     }
                 }
                 ui.add_space(4.0);
-                if theme::icon_button(ui, Icon::Fit, p).on_hover_text("Fit to view (F)").clicked() {
+                if theme::icon_button(ui, Icon::Fit, p).on_hover_text(t.fit_tip).clicked() {
                     self.fit_pending = true;
                 }
             });
@@ -1166,7 +1220,7 @@ impl App {
                         theme::paint_icon(ui.painter(), r.center(), Icon::Rotate, p.muted);
                         for (axis, label) in [(Axis::X, "X"), (Axis::Y, "Y"), (Axis::Z, "Z")] {
                             if theme::chip(ui, label, false, p)
-                                .on_hover_text(format!("Turn the model a quarter turn about {label}"))
+                                .on_hover_text(fill(t.turn_tip, &[("axis", label)]))
                                 .clicked()
                             {
                                 self.rotate(axis);
@@ -1222,11 +1276,12 @@ impl App {
 
     fn footer(&mut self, ui: &mut egui::Ui) {
         let p = theme::palette(ui.ctx());
+        let t = self.t;
         ui.horizontal(|ui| {
             let mut auto_update = self.settings.auto_update;
-            let label = egui::RichText::new("Automatically update").font(theme::small()).color(p.muted);
+            let label = egui::RichText::new(t.auto_update).font(theme::small()).color(p.muted);
             if theme::checkbox(ui, &mut auto_update, label)
-                .on_hover_text("Checks for new versions about once a day and installs them in the background.")
+                .on_hover_text(t.auto_update_hint)
                 .changed()
             {
                 self.settings.auto_update = auto_update;
@@ -1235,7 +1290,7 @@ impl App {
             if self.model.is_some() {
                 ui.add_space(12.0);
                 ui.label(
-                    RichText::new("Drag to turn  ·  right-drag to move  ·  scroll to zoom  ·  double-click to set the centre")
+                    RichText::new(t.drag_hint)
                         .font(theme::small())
                         .color(p.muted),
                 );
@@ -1248,6 +1303,19 @@ impl App {
                 );
                 ui.add_space(8.0);
                 self.feedback.link(ui);
+                let mut chosen = self.lang;
+                egui::ComboBox::from_id_salt("language")
+                    .selected_text(RichText::new(self.lang.name()).font(theme::small()))
+                    .show_ui(ui, |ui| {
+                        for lang in Lang::ALL {
+                            ui.selectable_value(&mut chosen, lang, lang.name());
+                        }
+                    })
+                    .response
+                    .on_hover_text(t.language);
+                if chosen != self.lang {
+                    self.set_language(chosen, ui.ctx());
+                }
             });
         });
     }
@@ -1377,10 +1445,10 @@ mod tests {
 
     #[test]
     fn check_summaries() {
-        assert_eq!(check_summary(&Check::default()), ("Watertight".to_owned(), true));
+        assert_eq!(check_summary(&Check::default(), Lang::En.strings()), ("Watertight".to_owned(), true));
         let holes = Check { open_edges: 3, flipped_faces: 1, ..Default::default() };
-        assert_eq!(check_summary(&holes).0, "Has holes, flipped faces");
+        assert_eq!(check_summary(&holes, Lang::En.strings()).0, "Has holes, flipped faces");
         let inside = Check { inside_out: true, ..Default::default() };
-        assert!(!check_summary(&inside).1);
+        assert!(!check_summary(&inside, Lang::En.strings()).1);
     }
 }

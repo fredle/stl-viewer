@@ -13,6 +13,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::i18n::Lang;
+
 use eframe::egui::{
     self, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, TextStyle, Theme, Vec2, pos2, vec2,
@@ -213,39 +215,60 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// Uses Windows' Segoe UI for the interface, so the app looks at home, with
-/// Windows' East Asian fonts behind it so file names in any script show.
-/// egui's built-in fonts stay as the last fallback.
-pub fn install_fonts(ctx: &egui::Context) {
+/// Uses Windows' Segoe UI for the interface, so the app looks at home, and
+/// adds Windows' East Asian fonts for the display language and Windows'
+/// language (so file names in the user's script show too). egui's built-in
+/// fonts stay as the fallback and supply the symbols.
+pub fn install_fonts(ctx: &egui::Context, languages: &[Lang]) {
     let fonts_dir = PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()))
         .join("Fonts");
     let mut fonts = egui::FontDefinitions::default();
-    let add = |fonts: &mut egui::FontDefinitions, file: &str| -> bool {
+    let add = |fonts: &mut egui::FontDefinitions, file: &str, shift: f32| -> bool {
+        if fonts.font_data.contains_key(file) {
+            return true;
+        }
         let Ok(bytes) = std::fs::read(fonts_dir.join(file)) else {
             return false;
         };
-        fonts
-            .font_data
-            .insert(file.to_owned(), Arc::new(egui::FontData::from_owned(bytes)));
+        let data = egui::FontData::from_owned(bytes).tweak(egui::FontTweak {
+            y_offset_factor: shift,
+            ..Default::default()
+        });
+        fonts.font_data.insert(file.to_owned(), Arc::new(data));
         true
     };
 
-    let mut regular = fonts
+    let proportional = fonts
         .families
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
-    if add(&mut fonts, "segoeui.ttf") {
+    let mut regular = proportional.clone();
+    if add(&mut fonts, "segoeui.ttf", 0.0) {
         regular.insert(0, "segoeui.ttf".to_owned());
     }
     let mut strong = regular.clone();
-    if add(&mut fonts, "seguisb.ttf") {
+    if add(&mut fonts, "seguisb.ttf", 0.0) {
         strong.insert(0, "seguisb.ttf".to_owned());
     }
-    for file in ["YuGothR.ttc", "msyh.ttc", "malgun.ttf"] {
-        if add(&mut fonts, file) {
-            regular.push(file.to_owned());
-            strong.push(file.to_owned());
+    for lang in languages {
+        // The shift puts mixed text ("3枚", "IMG_1.jpg") on one baseline:
+        // some of these fonts sit higher on the line than the Latin font.
+        let found = lang
+            .system_fonts()
+            .iter()
+            .find(|(file, shift)| add(&mut fonts, file, *shift));
+        if let Some((file, _)) = found {
+            for list in [&mut regular, &mut strong] {
+                if !list.iter().any(|name| name == file) {
+                    list.push((*file).to_owned());
+                }
+            }
+            fonts
+                .families
+                .entry(FontFamily::Monospace)
+                .or_default()
+                .push((*file).to_owned());
         }
     }
     fonts.families.insert(FontFamily::Proportional, regular);
