@@ -67,6 +67,26 @@ impl Lang {
         }
     }
 
+    /// The code `rate.rs` uses to pick its words.
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::De => "de",
+            Lang::Fr => "fr",
+            Lang::Es => "es",
+            Lang::It => "it",
+            Lang::Pt => "pt",
+            Lang::Nl => "nl",
+            Lang::Pl => "pl",
+            Lang::Tr => "tr",
+            Lang::Ru => "ru",
+            Lang::Ja => "ja",
+            Lang::Ko => "ko",
+            Lang::ZhHans => "zh-Hans",
+            Lang::ZhHant => "zh-Hant",
+        }
+    }
+
     /// Windows font files that cover this language, best first, each with
     /// how far to shift its glyphs down (as a fraction of the font size) so
     /// they share a baseline with Segoe UI. Empty means egui's

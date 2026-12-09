@@ -19,6 +19,7 @@ mod i18n;
 mod license;
 mod math;
 mod mesh;
+mod rate;
 mod scene;
 mod settings;
 mod shell;

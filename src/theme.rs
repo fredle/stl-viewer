@@ -47,6 +47,13 @@ pub fn small() -> FontId {
     FontId::new(SMALL_SIZE, FontFamily::Proportional)
 }
 
+/// A text link in a given font, in the hyperlink colour.
+pub fn link(ui: &mut egui::Ui, text: &str, font: FontId) -> egui::Response {
+    let text = egui::RichText::new(text).font(font).color(ui.visuals().hyperlink_color);
+    ui.add(egui::Label::new(text).sense(egui::Sense::click()))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 pub fn title() -> FontId {
     FontId::new(TITLE_SIZE, semibold())
 }

@@ -1,6 +1,6 @@
 [package]
 name = "stl_viewer"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Open STL, 3MF, OBJ and GLB models in a second, now that 3D Viewer has gone from Windows."
 repository = "https://github.com/fredle/stl-viewer"

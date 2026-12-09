@@ -50,6 +50,9 @@ pub struct Settings {
     /// Display language; `None` follows Windows.
     #[serde(default)]
     pub language: Option<crate::i18n::Lang>,
+    /// "Rate it on the Store" bookkeeping (src/rate.rs). Local only.
+    #[serde(default)]
+    pub rate: crate::rate::RateState,
 }
 
 fn default_true() -> bool {
@@ -74,6 +77,7 @@ impl Default for Settings {
             conversions_day: 0,
             conversions_used: 0,
             language: None,
+            rate: Default::default(),
         }
     }
 }

@@ -29,6 +29,8 @@ const SHOT_SCENES: usize = 4;
 const CREASE_DEGREES: f32 = 35.0;
 /// Width of saved snapshots, in pixels.
 const SNAPSHOT_WIDTH: u32 = 1920;
+/// The app's Microsoft Store ID, for the "Rate it on the Store" line (src/rate.rs).
+const STORE_ID: &str = "XP9LKWNB4DM35P";
 
 /// The app's own icon for the title bar and taskbar, drawn by
 /// `assets/make-icon.ps1`. Without it the window shows egui's logo.
@@ -246,6 +248,8 @@ pub struct App {
     version: String,
     shots: Option<Shots>,
     feedback: crate::feedback::Feedback,
+    /// The "Rate it on the Store" line (src/rate.rs).
+    rate: crate::rate::RatePrompt,
     lang: Lang,
     t: &'static Strings,
     renderer: viewport::Shared,
@@ -291,6 +295,7 @@ impl App {
                 f
             },
             lang,
+            rate: Default::default(),
             t: lang.strings(),
             renderer: Arc::new(Mutex::new(viewport::Renderer::default())),
             model: None,
@@ -346,6 +351,7 @@ impl App {
 
     fn open(&mut self, path: PathBuf, ctx: &egui::Context) {
         if Format::from_path(&path).is_none() {
+            self.rate.bad_moment();
             self.notice = Some((Notice::Failed(self.t.err_unsupported.to_owned()), ctx.input(|i| i.time)));
             return;
         }
@@ -425,9 +431,14 @@ impl App {
                     self.save();
                     self.show_model(ctx, *prepared, loading.name, Some(path), elapsed);
                     self.check_rx = Some(loading.rx);
+                    // A model loaded and on screen is the viewer's good moment.
+                    if self.rate.good_moment(&mut self.settings.rate, &self.version, STORE_ID) {
+                        self.save();
+                    }
                 }
                 Ok(LoadMsg::Failed(e)) => {
                     self.loading = None;
+                    self.rate.bad_moment();
                     let e = load_error_text(self.t, &e);
                     if self.model.is_some() {
                         self.notice = Some((Notice::Failed(e), ctx.input(|i| i.time)));
@@ -454,6 +465,15 @@ impl App {
             && let Ok(result) = rx.try_recv()
         {
             let now = ctx.input(|i| i.time);
+            match &result {
+                Ok(_) => {
+                    // An export or picture saved cleanly is a good moment too.
+                    if self.rate.good_moment(&mut self.settings.rate, &self.version, STORE_ID) {
+                        self.save();
+                    }
+                }
+                Err(_) => self.rate.bad_moment(),
+            }
             self.notice = Some((
                 match result {
                     Ok(s) => Notice::Done(s),
@@ -1294,6 +1314,11 @@ impl App {
                         .font(theme::small())
                         .color(p.muted),
                 );
+            }
+            let busy = self.loading.is_some() || self.task.is_some();
+            let code = self.lang.code();
+            if self.rate.show(ui, &mut self.settings.rate, STORE_ID, Some(code), busy) {
+                self.save();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
