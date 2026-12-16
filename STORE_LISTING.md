@@ -10,7 +10,7 @@ Open STL, 3MF, OBJ, PLY and GLB models, check their size and holes, measure and 
 
 ## Description
 
-Microsoft removed 3D Viewer from Windows in July 2026, and the app it points you to cannot open STL files. If you download models for your 3D printer, or export them from a design program, you are left with nothing to double-click them with.
+Microsoft took its 3D Viewer off the Microsoft Store in July 2026. Copies already installed keep working, but a new or reset Windows PC can no longer get it from the Store. If you download models for your 3D printer, or export them from a design program, you may have nothing to double-click them with.
 
 3D Viewer - STL, 3MF & OBJ fills that gap. Open a model and it appears upright, lit like a product photo, standing on a grid. Drag to turn it, scroll to zoom, double-click any point to spin around it.
 
