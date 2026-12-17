@@ -250,6 +250,8 @@ pub struct App {
     feedback: crate::feedback::Feedback,
     /// The "Rate it on the Store" line (src/rate.rs).
     rate: crate::rate::RatePrompt,
+    /// "More from Highbough" (src/more_apps.rs).
+    more: crate::more_apps::MoreApps,
     lang: Lang,
     t: &'static Strings,
     renderer: viewport::Shared,
@@ -296,6 +298,11 @@ impl App {
             },
             lang,
             rate: Default::default(),
+            more: {
+                let mut m = crate::more_apps::MoreApps::new("stl-viewer");
+                m.set_lang(lang.code());
+                m
+            },
             t: lang.strings(),
             renderer: Arc::new(Mutex::new(viewport::Renderer::default())),
             model: None,
@@ -330,6 +337,7 @@ impl App {
 
     fn set_language(&mut self, lang: Lang, ctx: &egui::Context) {
         self.feedback.set_texts(lang.feedback_texts());
+        self.more.set_lang(lang.code());
         self.lang = lang;
         self.t = lang.strings();
         theme::install_fonts(ctx, &[lang, Lang::system()]);
@@ -1328,6 +1336,8 @@ impl App {
                 );
                 ui.add_space(8.0);
                 self.feedback.link(ui);
+                ui.add_space(8.0);
+                self.more.link(ui);
                 let mut chosen = self.lang;
                 egui::ComboBox::from_id_salt("language")
                     .selected_text(RichText::new(self.lang.name()).font(theme::small()))
@@ -1373,6 +1383,7 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(p.bg).inner_margin(egui::Margin { left: 16, right: 12, top: 12, bottom: 8 }))
             .show(ui_root, |ui| self.view(ui));
         self.feedback.show(&ctx, &self.version, self.shots.is_some());
+        self.more.show(&ctx);
     }
 }
 

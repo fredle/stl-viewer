@@ -1,4 +1,4 @@
-//! 3D Viewer - STL, 3MF & OBJ - Open STL, 3MF, OBJ and GLB models in a second, now that 3D Viewer has gone from Windows.
+//! 3D Viewer - STL, 3MF & OBJ - Open STL, 3MF, OBJ and GLB models in a second, now that Microsoft's 3D Viewer has left the Store.
 //!
 //!   stl_viewer.exe                 open the app
 //!   stl_viewer.exe --auto-update   internal: background update check/download
@@ -19,6 +19,7 @@ mod i18n;
 mod license;
 mod math;
 mod mesh;
+mod more_apps;
 mod rate;
 mod scene;
 mod settings;
