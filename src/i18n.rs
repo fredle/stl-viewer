@@ -299,6 +299,7 @@ strings! {
     /// `{e}`
     err_damaged,
     err_empty,
+    err_too_big,
 }
 
 static EN: Strings = Strings {
@@ -375,7 +376,7 @@ static EN: Strings = Strings {
     cant_open: "That model could not be opened",
     opening: "Opening {name}",
     empty_title: "Open a 3D model to view it",
-    empty_hint: "Drop an STL, 3MF, OBJ, PLY, GLB, glTF or OFF file here, or press Open model.",
+    empty_hint: "Drop an STL, 3MF, OBJ, PLY, GLB, glTF, FBX or OFF file here, or press Open model.",
     drag_hint: "Drag to turn  ·  right-drag to move  ·  scroll to zoom  ·  double-click to set the centre",
     auto_update: "Automatically update",
     auto_update_hint: "Checks for new versions about once a day and installs them in the background.",
@@ -392,9 +393,10 @@ static EN: Strings = Strings {
     saving_fmt: "Saving {fmt}",
     choose_other: "Choose a different name: that is the file you have open.",
     err_read: "The file could not be read: {e}",
-    err_unsupported: "This viewer opens STL, 3MF, OBJ, PLY, GLB, glTF and OFF files.",
+    err_unsupported: "This viewer opens STL, 3MF, OBJ, PLY, GLB, glTF, FBX and OFF files.",
     err_damaged: "The file looks damaged: {e}",
     err_empty: "The file has no surfaces to show.",
+    err_too_big: "The file is too large to open.",
 };
 
 static DE: Strings = Strings {
@@ -471,7 +473,7 @@ static DE: Strings = Strings {
     cant_open: "Das Modell konnte nicht geöffnet werden",
     opening: "{name} wird geöffnet",
     empty_title: "3D-Modell öffnen, um es anzuzeigen",
-    empty_hint: "STL-, 3MF-, OBJ-, PLY-, GLB-, glTF- oder OFF-Datei hierher ziehen oder auf „Modell öffnen“ klicken.",
+    empty_hint: "STL-, 3MF-, OBJ-, PLY-, GLB-, glTF-, FBX- oder OFF-Datei hierher ziehen oder auf „Modell öffnen“ klicken.",
     drag_hint: "Ziehen: drehen  ·  Rechtsklick-Ziehen: verschieben  ·  Scrollen: zoomen  ·  Doppelklick: Mittelpunkt setzen",
     auto_update: "Automatisch aktualisieren",
     auto_update_hint: "Sucht etwa einmal täglich nach neuen Versionen und installiert sie im Hintergrund.",
@@ -488,9 +490,10 @@ static DE: Strings = Strings {
     saving_fmt: "{fmt} wird gespeichert",
     choose_other: "Wählen Sie einen anderen Namen: Das ist die geöffnete Datei.",
     err_read: "Die Datei konnte nicht gelesen werden: {e}",
-    err_unsupported: "Dieser Viewer öffnet STL-, 3MF-, OBJ-, PLY-, GLB-, glTF- und OFF-Dateien.",
+    err_unsupported: "Dieser Viewer öffnet STL-, 3MF-, OBJ-, PLY-, GLB-, glTF-, FBX- und OFF-Dateien.",
     err_damaged: "Die Datei scheint beschädigt zu sein: {e}",
     err_empty: "Die Datei enthält keine darstellbaren Flächen.",
+    err_too_big: "Die Datei ist zu groß zum Öffnen.",
 };
 
 static FR: Strings = Strings {
@@ -567,7 +570,7 @@ static FR: Strings = Strings {
     cant_open: "Impossible d'ouvrir ce modèle",
     opening: "Ouverture de {name}",
     empty_title: "Ouvrez un modèle 3D pour l'afficher",
-    empty_hint: "Déposez ici un fichier STL, 3MF, OBJ, PLY, GLB, glTF ou OFF, ou cliquez sur Ouvrir un modèle.",
+    empty_hint: "Déposez ici un fichier STL, 3MF, OBJ, PLY, GLB, glTF, FBX ou OFF, ou cliquez sur Ouvrir un modèle.",
     drag_hint: "Glisser : tourner  ·  clic droit + glisser : déplacer  ·  molette : zoom  ·  double-clic : définir le centre",
     auto_update: "Mettre à jour automatiquement",
     auto_update_hint: "Recherche de nouvelles versions environ une fois par jour et installation en arrière-plan.",
@@ -584,9 +587,10 @@ static FR: Strings = Strings {
     saving_fmt: "Enregistrement en {fmt}",
     choose_other: "Choisissez un autre nom : c'est le fichier actuellement ouvert.",
     err_read: "Impossible de lire le fichier : {e}",
-    err_unsupported: "Cette visionneuse ouvre les fichiers STL, 3MF, OBJ, PLY, GLB, glTF et OFF.",
+    err_unsupported: "Cette visionneuse ouvre les fichiers STL, 3MF, OBJ, PLY, GLB, glTF, FBX et OFF.",
     err_damaged: "Le fichier semble endommagé : {e}",
     err_empty: "Le fichier ne contient aucune surface à afficher.",
+    err_too_big: "Le fichier est trop volumineux pour être ouvert.",
 };
 
 static ES: Strings = Strings {
@@ -663,7 +667,7 @@ static ES: Strings = Strings {
     cant_open: "No se pudo abrir ese modelo",
     opening: "Abriendo {name}",
     empty_title: "Abra un modelo 3D para verlo",
-    empty_hint: "Suelte aquí un archivo STL, 3MF, OBJ, PLY, GLB, glTF u OFF, o pulse Abrir modelo.",
+    empty_hint: "Suelte aquí un archivo STL, 3MF, OBJ, PLY, GLB, glTF, FBX u OFF, o pulse Abrir modelo.",
     drag_hint: "Arrastrar: girar  ·  clic derecho y arrastrar: mover  ·  rueda: zoom  ·  doble clic: fijar el centro",
     auto_update: "Actualizar automáticamente",
     auto_update_hint: "Busca versiones nuevas una vez al día aproximadamente y las instala en segundo plano.",
@@ -680,9 +684,10 @@ static ES: Strings = Strings {
     saving_fmt: "Guardando {fmt}",
     choose_other: "Elija otro nombre: ese es el archivo que tiene abierto.",
     err_read: "No se pudo leer el archivo: {e}",
-    err_unsupported: "Este visor abre archivos STL, 3MF, OBJ, PLY, GLB, glTF y OFF.",
+    err_unsupported: "Este visor abre archivos STL, 3MF, OBJ, PLY, GLB, glTF, FBX y OFF.",
     err_damaged: "El archivo parece estar dañado: {e}",
     err_empty: "El archivo no tiene superficies que mostrar.",
+    err_too_big: "El archivo es demasiado grande para abrirlo.",
 };
 
 static IT: Strings = Strings {
@@ -759,7 +764,7 @@ static IT: Strings = Strings {
     cant_open: "Impossibile aprire il modello",
     opening: "Apertura di {name}",
     empty_title: "Apri un modello 3D per visualizzarlo",
-    empty_hint: "Trascina qui un file STL, 3MF, OBJ, PLY, GLB, glTF o OFF, oppure premi Apri modello.",
+    empty_hint: "Trascina qui un file STL, 3MF, OBJ, PLY, GLB, glTF, FBX o OFF, oppure premi Apri modello.",
     drag_hint: "Trascina: ruota  ·  trascina col tasto destro: sposta  ·  rotellina: zoom  ·  doppio clic: imposta il centro",
     auto_update: "Aggiorna automaticamente",
     auto_update_hint: "Cerca nuove versioni circa una volta al giorno e le installa in background.",
@@ -776,9 +781,10 @@ static IT: Strings = Strings {
     saving_fmt: "Salvataggio {fmt}",
     choose_other: "Scegli un altro nome: questo è il file aperto.",
     err_read: "Impossibile leggere il file: {e}",
-    err_unsupported: "Questo visualizzatore apre file STL, 3MF, OBJ, PLY, GLB, glTF e OFF.",
+    err_unsupported: "Questo visualizzatore apre file STL, 3MF, OBJ, PLY, GLB, glTF, FBX e OFF.",
     err_damaged: "Il file sembra danneggiato: {e}",
     err_empty: "Il file non contiene superfici da mostrare.",
+    err_too_big: "Il file è troppo grande per essere aperto.",
 };
 
 static PT: Strings = Strings {
@@ -855,7 +861,7 @@ static PT: Strings = Strings {
     cant_open: "Não foi possível abrir esse modelo",
     opening: "Abrindo {name}",
     empty_title: "Abra um modelo 3D para visualizá-lo",
-    empty_hint: "Solte aqui um arquivo STL, 3MF, OBJ, PLY, GLB, glTF ou OFF, ou clique em Abrir modelo.",
+    empty_hint: "Solte aqui um arquivo STL, 3MF, OBJ, PLY, GLB, glTF, FBX ou OFF, ou clique em Abrir modelo.",
     drag_hint: "Arraste: girar  ·  arraste com o botão direito: mover  ·  roda: zoom  ·  clique duplo: definir o centro",
     auto_update: "Atualizar automaticamente",
     auto_update_hint: "Procura novas versões cerca de uma vez por dia e as instala em segundo plano.",
@@ -872,9 +878,10 @@ static PT: Strings = Strings {
     saving_fmt: "Salvando {fmt}",
     choose_other: "Escolha outro nome: este é o arquivo que está aberto.",
     err_read: "Não foi possível ler o arquivo: {e}",
-    err_unsupported: "Este visualizador abre arquivos STL, 3MF, OBJ, PLY, GLB, glTF e OFF.",
+    err_unsupported: "Este visualizador abre arquivos STL, 3MF, OBJ, PLY, GLB, glTF, FBX e OFF.",
     err_damaged: "O arquivo parece estar danificado: {e}",
     err_empty: "O arquivo não tem superfícies para mostrar.",
+    err_too_big: "O arquivo é grande demais para ser aberto.",
 };
 
 static NL: Strings = Strings {
@@ -951,7 +958,7 @@ static NL: Strings = Strings {
     cant_open: "Dat model kon niet worden geopend",
     opening: "{name} openen",
     empty_title: "Open een 3D-model om het te bekijken",
-    empty_hint: "Sleep een STL-, 3MF-, OBJ-, PLY-, GLB-, glTF- of OFF-bestand hierheen of klik op Model openen.",
+    empty_hint: "Sleep een STL-, 3MF-, OBJ-, PLY-, GLB-, glTF-, FBX- of OFF-bestand hierheen of klik op Model openen.",
     drag_hint: "Slepen: draaien  ·  rechts slepen: verplaatsen  ·  scrollen: zoomen  ·  dubbelklikken: midden instellen",
     auto_update: "Automatisch bijwerken",
     auto_update_hint: "Zoekt ongeveer één keer per dag naar nieuwe versies en installeert ze op de achtergrond.",
@@ -968,9 +975,10 @@ static NL: Strings = Strings {
     saving_fmt: "{fmt} opslaan",
     choose_other: "Kies een andere naam: dit is het bestand dat u hebt geopend.",
     err_read: "Het bestand kon niet worden gelezen: {e}",
-    err_unsupported: "Deze viewer opent STL-, 3MF-, OBJ-, PLY-, GLB-, glTF- en OFF-bestanden.",
+    err_unsupported: "Deze viewer opent STL-, 3MF-, OBJ-, PLY-, GLB-, glTF-, FBX- en OFF-bestanden.",
     err_damaged: "Het bestand lijkt beschadigd: {e}",
     err_empty: "Het bestand bevat geen oppervlakken om te tonen.",
+    err_too_big: "Het bestand is te groot om te openen.",
 };
 
 static PL: Strings = Strings {
@@ -1047,7 +1055,7 @@ static PL: Strings = Strings {
     cant_open: "Nie można otworzyć tego modelu",
     opening: "Otwieranie: {name}",
     empty_title: "Otwórz model 3D, aby go wyświetlić",
-    empty_hint: "Upuść tutaj plik STL, 3MF, OBJ, PLY, GLB, glTF lub OFF albo kliknij Otwórz model.",
+    empty_hint: "Upuść tutaj plik STL, 3MF, OBJ, PLY, GLB, glTF, FBX lub OFF albo kliknij Otwórz model.",
     drag_hint: "Przeciągnij: obrót  ·  przeciągnij prawym: przesunięcie  ·  kółko: powiększenie  ·  dwuklik: ustaw środek",
     auto_update: "Aktualizuj automatycznie",
     auto_update_hint: "Mniej więcej raz dziennie sprawdza nowe wersje i instaluje je w tle.",
@@ -1064,9 +1072,10 @@ static PL: Strings = Strings {
     saving_fmt: "Zapisywanie: {fmt}",
     choose_other: "Wybierz inną nazwę: to jest otwarty plik.",
     err_read: "Nie można odczytać pliku: {e}",
-    err_unsupported: "Ta przeglądarka otwiera pliki STL, 3MF, OBJ, PLY, GLB, glTF i OFF.",
+    err_unsupported: "Ta przeglądarka otwiera pliki STL, 3MF, OBJ, PLY, GLB, glTF, FBX i OFF.",
     err_damaged: "Plik wygląda na uszkodzony: {e}",
     err_empty: "Plik nie zawiera powierzchni do wyświetlenia.",
+    err_too_big: "Plik jest zbyt duży, aby go otworzyć.",
 };
 
 static TR: Strings = Strings {
@@ -1143,7 +1152,7 @@ static TR: Strings = Strings {
     cant_open: "Bu model açılamadı",
     opening: "{name} açılıyor",
     empty_title: "Görüntülemek için bir 3B model açın",
-    empty_hint: "Buraya bir STL, 3MF, OBJ, PLY, GLB, glTF veya OFF dosyası bırakın ya da Model aç'a basın.",
+    empty_hint: "Buraya bir STL, 3MF, OBJ, PLY, GLB, glTF, FBX veya OFF dosyası bırakın ya da Model aç'a basın.",
     drag_hint: "Sürükle: döndür  ·  sağ tuşla sürükle: kaydır  ·  tekerlek: yakınlaştır  ·  çift tıklama: merkezi ayarla",
     auto_update: "Otomatik güncelle",
     auto_update_hint: "Yaklaşık günde bir kez yeni sürümleri denetler ve arka planda yükler.",
@@ -1160,9 +1169,10 @@ static TR: Strings = Strings {
     saving_fmt: "{fmt} kaydediliyor",
     choose_other: "Farklı bir ad seçin: bu, açık olan dosyadır.",
     err_read: "Dosya okunamadı: {e}",
-    err_unsupported: "Bu görüntüleyici STL, 3MF, OBJ, PLY, GLB, glTF ve OFF dosyalarını açar.",
+    err_unsupported: "Bu görüntüleyici STL, 3MF, OBJ, PLY, GLB, glTF, FBX ve OFF dosyalarını açar.",
     err_damaged: "Dosya hasarlı görünüyor: {e}",
     err_empty: "Dosyada gösterilecek yüzey yok.",
+    err_too_big: "Dosya açılamayacak kadar büyük.",
 };
 
 static RU: Strings = Strings {
@@ -1239,7 +1249,7 @@ static RU: Strings = Strings {
     cant_open: "Не удалось открыть модель",
     opening: "Открывается {name}",
     empty_title: "Откройте 3D-модель, чтобы просмотреть её",
-    empty_hint: "Перетащите сюда файл STL, 3MF, OBJ, PLY, GLB, glTF или OFF либо нажмите «Открыть модель».",
+    empty_hint: "Перетащите сюда файл STL, 3MF, OBJ, PLY, GLB, glTF, FBX или OFF либо нажмите «Открыть модель».",
     drag_hint: "Перетаскивание: поворот  ·  правая кнопка: сдвиг  ·  колесо: масштаб  ·  двойной щелчок: задать центр",
     auto_update: "Обновлять автоматически",
     auto_update_hint: "Примерно раз в день проверяет наличие новых версий и устанавливает их в фоне.",
@@ -1256,9 +1266,10 @@ static RU: Strings = Strings {
     saving_fmt: "Сохранение {fmt}",
     choose_other: "Выберите другое имя: этот файл сейчас открыт.",
     err_read: "Не удалось прочитать файл: {e}",
-    err_unsupported: "Эта программа открывает файлы STL, 3MF, OBJ, PLY, GLB, glTF и OFF.",
+    err_unsupported: "Эта программа открывает файлы STL, 3MF, OBJ, PLY, GLB, glTF, FBX и OFF.",
     err_damaged: "Файл, похоже, повреждён: {e}",
     err_empty: "В файле нет поверхностей для показа.",
+    err_too_big: "Файл слишком большой, чтобы его открыть.",
 };
 
 static JA: Strings = Strings {
@@ -1335,7 +1346,7 @@ static JA: Strings = Strings {
     cant_open: "このモデルを開けませんでした",
     opening: "{name} を開いています",
     empty_title: "3D モデルを開いて表示します",
-    empty_hint: "STL、3MF、OBJ、PLY、GLB、glTF、OFF ファイルをここにドロップするか、[モデルを開く] を押してください。",
+    empty_hint: "STL、3MF、OBJ、PLY、GLB、glTF、FBX、OFF ファイルをここにドロップするか、[モデルを開く] を押してください。",
     drag_hint: "ドラッグ: 回転  ·  右ドラッグ: 移動  ·  スクロール: ズーム  ·  ダブルクリック: 中心を設定",
     auto_update: "自動的に更新する",
     auto_update_hint: "1 日に 1 回ほど新しいバージョンを確認し、バックグラウンドでインストールします。",
@@ -1352,9 +1363,10 @@ static JA: Strings = Strings {
     saving_fmt: "{fmt} を保存中",
     choose_other: "別の名前を選んでください。そのファイルは現在開いています。",
     err_read: "ファイルを読み込めませんでした: {e}",
-    err_unsupported: "このビューアーは STL、3MF、OBJ、PLY、GLB、glTF、OFF ファイルを開けます。",
+    err_unsupported: "このビューアーは STL、3MF、OBJ、PLY、GLB、glTF、FBX、OFF ファイルを開けます。",
     err_damaged: "ファイルが破損している可能性があります: {e}",
     err_empty: "ファイルに表示できる面がありません。",
+    err_too_big: "ファイルが大きすぎて開けません。",
 };
 
 static KO: Strings = Strings {
@@ -1431,7 +1443,7 @@ static KO: Strings = Strings {
     cant_open: "이 모델을 열 수 없습니다",
     opening: "{name} 여는 중",
     empty_title: "3D 모델을 열어 보세요",
-    empty_hint: "STL, 3MF, OBJ, PLY, GLB, glTF, OFF 파일을 여기에 끌어다 놓거나 모델 열기를 누르세요.",
+    empty_hint: "STL, 3MF, OBJ, PLY, GLB, glTF, FBX, OFF 파일을 여기에 끌어다 놓거나 모델 열기를 누르세요.",
     drag_hint: "드래그: 회전  ·  오른쪽 드래그: 이동  ·  스크롤: 확대/축소  ·  더블 클릭: 중심 설정",
     auto_update: "자동으로 업데이트",
     auto_update_hint: "하루에 한 번 정도 새 버전을 확인하고 백그라운드에서 설치합니다.",
@@ -1448,9 +1460,10 @@ static KO: Strings = Strings {
     saving_fmt: "{fmt} 저장 중",
     choose_other: "다른 이름을 선택하세요. 현재 열려 있는 파일입니다.",
     err_read: "파일을 읽을 수 없습니다: {e}",
-    err_unsupported: "이 뷰어는 STL, 3MF, OBJ, PLY, GLB, glTF, OFF 파일을 엽니다.",
+    err_unsupported: "이 뷰어는 STL, 3MF, OBJ, PLY, GLB, glTF, FBX, OFF 파일을 엽니다.",
     err_damaged: "파일이 손상된 것 같습니다: {e}",
     err_empty: "파일에 표시할 표면이 없습니다.",
+    err_too_big: "파일이 너무 커서 열 수 없습니다.",
 };
 
 static ZH_HANS: Strings = Strings {
@@ -1527,7 +1540,7 @@ static ZH_HANS: Strings = Strings {
     cant_open: "无法打开该模型",
     opening: "正在打开 {name}",
     empty_title: "打开 3D 模型进行查看",
-    empty_hint: "将 STL、3MF、OBJ、PLY、GLB、glTF 或 OFF 文件拖放到此处，或点击“打开模型”。",
+    empty_hint: "将 STL、3MF、OBJ、PLY、GLB、glTF、FBX 或 OFF 文件拖放到此处，或点击“打开模型”。",
     drag_hint: "拖动：旋转  ·  右键拖动：平移  ·  滚轮：缩放  ·  双击：设置中心",
     auto_update: "自动更新",
     auto_update_hint: "大约每天检查一次新版本，并在后台安装。",
@@ -1544,9 +1557,10 @@ static ZH_HANS: Strings = Strings {
     saving_fmt: "正在保存 {fmt}",
     choose_other: "请选择其他名称：该文件正处于打开状态。",
     err_read: "无法读取该文件：{e}",
-    err_unsupported: "此查看器可打开 STL、3MF、OBJ、PLY、GLB、glTF 和 OFF 文件。",
+    err_unsupported: "此查看器可打开 STL、3MF、OBJ、PLY、GLB、glTF、FBX 和 OFF 文件。",
     err_damaged: "文件似乎已损坏：{e}",
     err_empty: "文件中没有可显示的曲面。",
+    err_too_big: "文件太大，无法打开。",
 };
 
 static ZH_HANT: Strings = Strings {
@@ -1623,7 +1637,7 @@ static ZH_HANT: Strings = Strings {
     cant_open: "無法開啟該模型",
     opening: "正在開啟 {name}",
     empty_title: "開啟 3D 模型以進行檢視",
-    empty_hint: "將 STL、3MF、OBJ、PLY、GLB、glTF 或 OFF 檔案拖放到此處，或按一下「開啟模型」。",
+    empty_hint: "將 STL、3MF、OBJ、PLY、GLB、glTF、FBX 或 OFF 檔案拖放到此處，或按一下「開啟模型」。",
     drag_hint: "拖曳：旋轉  ·  右鍵拖曳：平移  ·  滾輪：縮放  ·  按兩下：設定中心",
     auto_update: "自動更新",
     auto_update_hint: "大約每天檢查一次新版本，並在背景安裝。",
@@ -1640,9 +1654,10 @@ static ZH_HANT: Strings = Strings {
     saving_fmt: "正在儲存 {fmt}",
     choose_other: "請選擇其他名稱：該檔案正處於開啟狀態。",
     err_read: "無法讀取該檔案：{e}",
-    err_unsupported: "此檢視器可開啟 STL、3MF、OBJ、PLY、GLB、glTF 和 OFF 檔案。",
+    err_unsupported: "此檢視器可開啟 STL、3MF、OBJ、PLY、GLB、glTF、FBX 和 OFF 檔案。",
     err_damaged: "檔案似乎已損毀：{e}",
     err_empty: "檔案中沒有可顯示的曲面。",
+    err_too_big: "檔案太大，無法開啟。",
 };
 
 

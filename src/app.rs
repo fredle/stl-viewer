@@ -166,6 +166,7 @@ fn load_error_text(t: &Strings, e: &LoadError) -> String {
         LoadError::Unsupported => t.err_unsupported.to_owned(),
         LoadError::Invalid(why) => fill(t.err_damaged, &[("e", why)]),
         LoadError::Empty => t.err_empty.to_owned(),
+        LoadError::TooBig => t.err_too_big.to_owned(),
     }
 }
 

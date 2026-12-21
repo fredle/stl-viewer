@@ -1,6 +1,6 @@
 # 3D Viewer - STL, 3MF & OBJ
 
-Open STL, 3MF, OBJ and GLB models in a second, now that Microsoft's 3D
+Open STL, 3MF, OBJ, GLB and FBX models in a second, now that Microsoft's 3D
 Viewer has left the Store.
 
 Microsoft removed its 3D Viewer app in July 2026, and the suggested

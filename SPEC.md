@@ -8,7 +8,7 @@ Microsoft removed 3D Viewer from the Store on 1 July 2026 and its suggested repl
 
 ## Features (1.0)
 
-- Open STL (binary and ASCII), OBJ (with MTL colours), 3MF (zip and XML, with units and colours), PLY, GLB and glTF 2.0 (meshes, base colours and textures) and OFF by drag and drop, file picker, command-line path, or as the Open-with handler; parsers in pure Rust; a 100 MB binary STL should open in a couple of seconds, loading off the UI thread with a progress bar
+- Open STL (binary and ASCII), OBJ (with MTL colours), 3MF (zip and XML, with units and colours), PLY, GLB and glTF 2.0 (meshes, base colours and textures), OFF and FBX (binary and ASCII, read-only through ufbx: meshes, transforms and base colours, no animation) by drag and drop, file picker, command-line path, or as the Open-with handler; parsers in pure Rust; a 100 MB binary STL should open in a couple of seconds, loading off the UI thread with a progress bar
 - Render with OpenGL through an egui_glow paint callback (the stack is eframe on glow; do not add wgpu): smooth and flat shading, a neutral studio light, ground grid, orbit, pan and zoom with mouse and touchpad, double-click to set the pivot, fit to view, and view presets (front, back, left, right, top, bottom, isometric)
 - Guess the up axis (Z-up for STL and 3MF, Y-up for OBJ and GLB) so models do not open on their side, with one-click buttons to rotate 90 degrees about each axis
 - Display modes: solid, wireframe, solid with edges, and see-through; pick the model colour and a light or dark backdrop
@@ -23,7 +23,7 @@ Microsoft removed 3D Viewer from the Store on 1 July 2026 and its suggested repl
 ## Non-goals
 
 - No File Explorer thumbnails or preview pane in 1.0 (needs a separate shell-extension DLL; planned as the first update, so keep mesh loading and snapshot rendering in modules a DLL could reuse)
-- No STEP, IGES, FBX or USDZ in 1.0
+- No STEP, IGES or USDZ in 1.0; FBX was added in 0.1.3 (read-only)
 - No editing, repair or slicing
 - No animation playback
 - No wgpu or Vulkan dependency

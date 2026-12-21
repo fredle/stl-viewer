@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::mesh::Mesh;
 
+pub mod fbx;
 pub mod gltf;
 pub mod obj;
 pub mod off;
@@ -23,10 +24,11 @@ pub enum Format {
     Glb,
     Gltf,
     Off,
+    Fbx,
 }
 
 /// Extensions the viewer opens, lower case, without dots.
-pub const EXTENSIONS: &[&str] = &["stl", "3mf", "obj", "ply", "glb", "gltf", "off"];
+pub const EXTENSIONS: &[&str] = &["stl", "3mf", "obj", "ply", "glb", "gltf", "off", "fbx"];
 
 impl Format {
     pub fn from_path(path: &Path) -> Option<Self> {
@@ -39,6 +41,7 @@ impl Format {
             "glb" => Format::Glb,
             "gltf" => Format::Gltf,
             "off" => Format::Off,
+            "fbx" => Format::Fbx,
             _ => return None,
         })
     }
@@ -52,6 +55,7 @@ impl Format {
             Format::Glb => "GLB",
             Format::Gltf => "glTF",
             Format::Off => "OFF",
+            Format::Fbx => "FBX",
         }
     }
 }
@@ -66,15 +70,18 @@ pub enum LoadError {
     Invalid(String),
     /// The file has no triangles to show.
     Empty,
+    /// The file is too large to open safely.
+    TooBig,
 }
 
 impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LoadError::Io(e) => write!(f, "The file could not be read: {e}"),
-            LoadError::Unsupported => write!(f, "This viewer opens STL, 3MF, OBJ, PLY, GLB, glTF and OFF files."),
+            LoadError::Unsupported => write!(f, "This viewer opens STL, 3MF, OBJ, PLY, GLB, glTF, FBX and OFF files."),
             LoadError::Invalid(why) => write!(f, "The file looks damaged: {why}"),
             LoadError::Empty => write!(f, "The file has no surfaces to show."),
+            LoadError::TooBig => write!(f, "The file is too large to open."),
         }
     }
 }
@@ -107,6 +114,7 @@ pub fn parse(format: Format, bytes: &[u8], dir: Option<&Path>, progress: &dyn Fn
         Format::Ply => ply::parse(bytes, progress),
         Format::Glb | Format::Gltf => gltf::parse(bytes, dir, progress),
         Format::Off => off::parse(bytes, progress),
+        Format::Fbx => fbx::parse(bytes, progress),
     }
 }
 

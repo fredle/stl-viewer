@@ -17,7 +17,7 @@ use windows::core::{HSTRING, PCWSTR};
 const CLASSES: &str = r"Software\Classes";
 const PROG_ID: &str = "StlViewer.Model";
 /// File types offered in "Open with".
-pub const EXTENSIONS: [&str; 7] = [".stl", ".3mf", ".obj", ".ply", ".glb", ".gltf", ".off"];
+pub const EXTENSIONS: [&str; 8] = [".stl", ".3mf", ".obj", ".ply", ".glb", ".gltf", ".off", ".fbx"];
 const APP_NAME: &str = "3D Viewer";
 
 /// One registry value to write; `name == None` is the key's default value.
