@@ -507,14 +507,18 @@ fn target(e: &Entry, from: &str) -> String {
     }
 }
 
-/// Hands `target` to Windows without a console window.
+/// Hands `target` (a Store link or web page) to the shell.
+/// Not through explorer.exe: that reads the `?` and `=` of the address as its
+/// own arguments and opens the Documents folder instead.
 fn open(target: &str) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let _ = std::process::Command::new("explorer.exe")
-        .arg(target)
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn();
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let target: Vec<u16> = target.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    unsafe {
+        ShellExecuteW(None, w!("open"), PCWSTR(target.as_ptr()), None, None, SW_SHOWNORMAL);
+    }
 }
 
 pub struct MoreApps {
