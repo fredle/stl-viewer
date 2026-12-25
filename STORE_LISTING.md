@@ -74,7 +74,7 @@ Category: Utilities & tools. Subcategory: File managers.
 
 Stored locally, in %LOCALAPPDATA%\StlViewer\settings.json: display preferences, the list of recently opened files and the automatic-update setting. Models, pictures and converted files stay where you open or save them.
 
-Network: the app checks GitHub Releases for updates about once a day (this can be switched off in the window), and sends a note to the developer only if you type one into "What would make this better?" and press Send. Models are never uploaded. No telemetry, no account, no advertising.
+Network: the app checks our download server (dl.highbough.org) for updates about once a day (this can be switched off in the window), and sends a note to the developer only if you type one into "What would make this better?" and press Send. Models are never uploaded. No telemetry, no account, no advertising.
 
 ## Screenshots
 
