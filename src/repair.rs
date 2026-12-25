@@ -15,6 +15,8 @@ use crate::mesh::{self, Check, FastMap, Mesh};
 const EAR_LIMIT: usize = 1500;
 /// Beyond this many shells sitting inside another, leave them as they are.
 const NESTED_LIMIT: usize = 200;
+/// Longest outline (a rim plus the rims inside it) that gets ear clipped.
+const JOINED_LIMIT: usize = 6000;
 
 pub struct Repaired {
     /// Welded copy with the fixes applied.
@@ -311,11 +313,9 @@ fn hole_loops(boundary: &[(u32, u32, u32)]) -> Vec<(Vec<u32>, u32)> {
     loops
 }
 
-/// Ear clipping in the loop's own plane. `None` when it cannot be done
-/// without crossing itself or reusing an edge the mesh already has.
-fn ear_clip(points: &[Vec3], ring: &[u32], used: &dyn Fn(u32, u32) -> bool) -> Option<Vec<[u32; 3]>> {
-    let p: Vec<P> = ring.iter().map(|&v| wide(points[v as usize])).collect();
-    // Newell's method: the plane that best fits a bent loop.
+/// The plane that best fits a bent loop (Newell's method). The length of the
+/// result is twice the area the loop encloses in that plane.
+fn newell(p: &[P]) -> P {
     let mut n = [0.0f64; 3];
     for i in 0..p.len() {
         let (a, b) = (p[i], p[(i + 1) % p.len()]);
@@ -323,11 +323,225 @@ fn ear_clip(points: &[Vec3], ring: &[u32], used: &dyn Fn(u32, u32) -> bool) -> O
         n[1] += (a[2] - b[2]) * (a[0] + b[0]);
         n[2] += (a[0] - b[0]) * (a[1] + b[1]);
     }
+    n
+}
+
+/// Flattens points by dropping the axis closest to `n`, so that a loop whose
+/// normal is `n` runs anticlockwise.
+fn project(n: P) -> Option<impl Fn(P) -> [f64; 2]> {
     let drop = (0..3).max_by(|&a, &b| n[a].abs().total_cmp(&n[b].abs()))?;
     let (u, w) = ((drop + 1) % 3, (drop + 2) % 3);
     let sign = n[drop].signum();
-    let q: Vec<[f64; 2]> = p.iter().map(|p| [p[u], p[w] * sign]).collect();
-    let area = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    Some(move |p: P| [p[u], p[w] * sign])
+}
+
+fn area2(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+/// Whether the segments `ab` and `cd` touch or cross.
+fn meet(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let (d1, d2, d3, d4) = (area2(c, d, a), area2(c, d, b), area2(a, b, c), area2(a, b, d));
+    if d1 == 0.0 && d2 == 0.0 {
+        // In line: they meet if their boxes do.
+        return (0..2).all(|x| a[x].max(b[x]) >= c[x].min(d[x]) && c[x].max(d[x]) >= a[x].min(b[x]));
+    }
+    d1 * d2 <= 0.0 && d3 * d4 <= 0.0
+}
+
+fn in_polygon(q: [f64; 2], poly: &[[f64; 2]]) -> bool {
+    let mut odd = false;
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+            odd = !odd;
+        }
+    }
+    odd
+}
+
+/// Turns a rim and the rims inside it into one outline, by cutting from each
+/// inner rim to the outside. `None` when no clear cut can be found.
+fn join_rims(points: &[Vec3], outer: &[u32], holes: &[&[u32]], used: &dyn Fn(u32, u32) -> bool) -> Option<Vec<u32>> {
+    let p: Vec<P> = outer.iter().map(|&v| wide(points[v as usize])).collect();
+    let flat = project(newell(&p))?;
+    let q = |v: u32| flat(wide(points[v as usize]));
+    let mut order: Vec<(f64, usize, usize)> = holes
+        .iter()
+        .enumerate()
+        .map(|(h, ring)| {
+            let right = (0..ring.len()).max_by(|&a, &b| q(ring[a])[0].total_cmp(&q(ring[b])[0])).unwrap_or(0);
+            (q(ring[right])[0], h, right)
+        })
+        .collect();
+    order.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+    let mut line = outer.to_vec();
+    for (done, &(_, h, start)) in order.iter().enumerate() {
+        let hole = holes[h];
+        let from = hole[start];
+        let a = q(from);
+        let dist = |v: u32| (q(v)[0] - a[0]).powi(2) + (q(v)[1] - a[1]).powi(2);
+        let mut near: Vec<usize> = (0..line.len()).collect();
+        near.sort_by(|&x, &y| dist(line[x]).total_cmp(&dist(line[y])));
+        let at = near.into_iter().find(|&i| {
+            let m = line.len();
+            let (prev, v, next) = (q(line[(i + m - 1) % m]), q(line[i]), q(line[(i + 1) % m]));
+            // The cut must leave this corner on the inside of the outline.
+            let inward = if area2(prev, v, next) >= 0.0 {
+                area2(v, next, a) > 0.0 && area2(prev, v, a) > 0.0
+            } else {
+                area2(v, next, a) > 0.0 || area2(prev, v, a) > 0.0
+            };
+            let to = line[i];
+            let clear = |ring: &[u32]| {
+                (0..ring.len()).all(|k| {
+                    let (c, d) = (ring[k], ring[(k + 1) % ring.len()]);
+                    c == from || d == from || c == to || d == to || !meet(a, v, q(c), q(d))
+                })
+            };
+            inward && !used(from, to) && clear(&line) && order[done..].iter().all(|o| clear(holes[o.1]))
+        })?;
+        let mut joined = Vec::with_capacity(line.len() + hole.len() + 2);
+        joined.extend_from_slice(&line[..=at]);
+        joined.extend((0..=hole.len()).map(|k| hole[(start + k) % hole.len()]));
+        joined.extend_from_slice(&line[at..]);
+        line = joined;
+    }
+    Some(line)
+}
+
+/// One rim of a hole, and what is needed to tell whether it lies inside another.
+struct Rim {
+    ring: Vec<u32>,
+    owner: u32,
+    normal: P,
+    centre: P,
+    area: f64,
+    /// Longest side of its box.
+    size: f64,
+    min: P,
+    max: P,
+}
+
+impl Rim {
+    fn new(points: &[Vec3], ring: Vec<u32>, owner: u32) -> Rim {
+        let p: Vec<P> = ring.iter().map(|&v| wide(points[v as usize])).collect();
+        let n = newell(&p);
+        let len = dot(n, n).sqrt();
+        let (mut min, mut max, mut sum) = ([f64::MAX; 3], [f64::MIN; 3], [0.0; 3]);
+        for v in &p {
+            for x in 0..3 {
+                min[x] = min[x].min(v[x]);
+                max[x] = max[x].max(v[x]);
+                sum[x] += v[x];
+            }
+        }
+        Rim {
+            owner,
+            normal: n.map(|x| x / len.max(f64::MIN_POSITIVE)),
+            centre: sum.map(|s| s / p.len() as f64),
+            area: len / 2.0,
+            size: (0..3).map(|x| max[x] - min[x]).fold(0.0, f64::max),
+            min,
+            max,
+            ring,
+        }
+    }
+
+    /// How far `other` strays from this rim's plane, if all of it lies within
+    /// this rim seen along the normal.
+    fn encloses(&self, points: &[Vec3], other: &Rim) -> Option<f64> {
+        if other.area >= self.area {
+            return None;
+        }
+        let flat = project(self.normal)?;
+        let outline: Vec<[f64; 2]> = self.ring.iter().map(|&v| flat(wide(points[v as usize]))).collect();
+        let edge = (self.size * 1e-5).powi(2);
+        let mut off = 0.0f64;
+        for &v in &other.ring {
+            let p = wide(points[v as usize]);
+            let a = flat(p);
+            if !in_polygon(a, &outline) {
+                return None;
+            }
+            // Touching the outline is not inside it.
+            let touches = (0..outline.len()).any(|i| {
+                let (s, e) = (outline[i], outline[(i + 1) % outline.len()]);
+                let d = [e[0] - s[0], e[1] - s[1]];
+                let t = (((a[0] - s[0]) * d[0] + (a[1] - s[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+                (a[0] - s[0] - t * d[0]).powi(2) + (a[1] - s[1] - t * d[1]).powi(2) <= edge
+            });
+            if touches {
+                return None;
+            }
+            off = off.max(dot(sub(p, self.centre), self.normal).abs());
+        }
+        Some(off)
+    }
+}
+
+/// Which rims to cap together, as (outer, inner ones). Rims that lie inside
+/// one another in a way a cap could get wrong are in no group, so they stay
+/// open and the repair is reported as partial.
+fn group_rims(points: &[Vec3], rims: &[Rim]) -> Vec<(usize, Vec<usize>)> {
+    let mut by_x: Vec<usize> = (0..rims.len()).collect();
+    by_x.sort_by(|&a, &b| rims[a].min[0].total_cmp(&rims[b].min[0]));
+    // For each rim: the rims around it in the same plane.
+    let mut around: Vec<Vec<usize>> = vec![Vec::new(); rims.len()];
+    let mut near: Vec<(usize, usize)> = Vec::new();
+    for (i, a) in rims.iter().enumerate() {
+        let slack = a.size * 0.25;
+        let first = by_x.partition_point(|&j| rims[j].min[0] < a.min[0] - slack);
+        for &j in by_x[first..].iter().take_while(|&&j| rims[j].min[0] <= a.max[0] + slack) {
+            let b = &rims[j];
+            if i == j || (0..3).any(|x| b.min[x] < a.min[x] - slack || b.max[x] > a.max[x] + slack) {
+                continue;
+            }
+            match a.encloses(points, b) {
+                Some(off) if off <= a.size * 1e-4 => around[j].push(i),
+                // Sunk a little below (or above) the outer rim: a dented
+                // annulus or two separate openings, no telling which.
+                Some(off) if off <= 0.25 * (a.area / std::f64::consts::PI).sqrt() && dot(a.normal, b.normal) < 0.0 => near.push((i, j)),
+                _ => {}
+            }
+        }
+    }
+    let mut holes: Vec<Vec<usize>> = vec![Vec::new(); rims.len()];
+    let mut open = vec![false; rims.len()];
+    let mut children = vec![false; rims.len()];
+    for j in 0..rims.len() {
+        if let Some(&parent) = around[j].iter().min_by(|&&a, &&b| rims[a].area.total_cmp(&rims[b].area)) {
+            children[parent] = true;
+            // Every other rim in is an island, capped on its own.
+            if around[j].len() % 2 == 1 {
+                holes[parent].push(j);
+                // An inner rim must run the other way round.
+                if dot(rims[parent].normal, rims[j].normal) >= 0.0 {
+                    open[parent] = true;
+                }
+            }
+        }
+    }
+    for (i, j) in near {
+        let alone = |k: usize| around[k].is_empty() && !children[k];
+        if alone(i) && alone(j) {
+            open[i] = true;
+            open[j] = true;
+        }
+    }
+    (0..rims.len())
+        .filter(|&i| around[i].len() % 2 == 0 && !open[i])
+        .map(|i| (i, std::mem::take(&mut holes[i])))
+        .collect()
+}
+
+/// Ear clipping in the loop's own plane. `None` when it cannot be done
+/// without crossing itself or reusing an edge the mesh already has.
+fn ear_clip(points: &[Vec3], ring: &[u32], used: &dyn Fn(u32, u32) -> bool) -> Option<Vec<[u32; 3]>> {
+    let p: Vec<P> = ring.iter().map(|&v| wide(points[v as usize])).collect();
+    let flat = project(newell(&p))?;
+    let q: Vec<[f64; 2]> = p.iter().map(|&p| flat(p)).collect();
 
     let mut left: Vec<usize> = (0..ring.len()).collect();
     let mut out = Vec::with_capacity(ring.len() - 2);
@@ -336,10 +550,12 @@ fn ear_clip(points: &[Vec3], ring: &[u32], used: &dyn Fn(u32, u32) -> bool) -> O
         let m = left.len();
         let ear = (0..m).map(|k| (from + k) % m).find(|&i| {
             let (a, b, c) = (left[(i + m - 1) % m], left[i], left[(i + 1) % m]);
-            area(q[a], q[b], q[c]) > 0.0
+            area2(q[a], q[b], q[c]) > 0.0
                 && !used(ring[a], ring[c])
                 && left.iter().all(|&o| {
-                    o == a || o == b || o == c || !(area(q[a], q[b], q[o]) >= 0.0 && area(q[b], q[c], q[o]) >= 0.0 && area(q[c], q[a], q[o]) >= 0.0)
+                    // A joined outline passes some corners twice.
+                    [a, b, c].iter().any(|&e| ring[e] == ring[o])
+                        || !(area2(q[a], q[b], q[o]) >= 0.0 && area2(q[b], q[c], q[o]) >= 0.0 && area2(q[c], q[a], q[o]) >= 0.0)
                 })
         })?;
         out.push([ring[left[(ear + m - 1) % m]], ring[left[ear]], ring[left[(ear + 1) % m]]]);
@@ -355,7 +571,7 @@ fn ear_clip(points: &[Vec3], ring: &[u32], used: &dyn Fn(u32, u32) -> bool) -> O
 }
 
 /// Closes every hole it can. New triangles copy the material beside them.
-fn fill_holes(points: &mut Vec<Vec3>, tris: &mut Vec<Tri>, piece: &mut Vec<u32>, pieces: usize) -> usize {
+fn fill_holes(points: &mut Vec<Vec3>, tris: &mut Vec<Tri>, piece: &[u32], pieces: usize) -> usize {
     let edges = edge_list(tris);
     let mut boundary: Vec<(u32, u32, u32)> = Vec::new();
     let mut i = 0;
@@ -378,37 +594,52 @@ fn fill_holes(points: &mut Vec<Vec3>, tris: &mut Vec<Tri>, piece: &mut Vec<u32>,
     }
     let flat = flat_pieces(points, tris, piece, pieces);
     let mut diagonals: std::collections::HashSet<u64> = Default::default();
+    let rims: Vec<Rim> = hole_loops(&boundary)
+        .into_iter()
+        .filter(|&(_, owner)| !flat[piece[owner as usize] as usize])
+        .map(|(ring, owner)| Rim::new(points, ring, owner))
+        .collect();
     let mut filled = 0;
-    for (ring, owner) in hole_loops(&boundary) {
-        let k = piece[owner as usize];
-        if flat[k as usize] {
-            continue;
-        }
-        let used = |a: u32, b: u32| {
+    for (outer, holes) in group_rims(points, &rims) {
+        let rim = &rims[outer];
+        let used = |a: u32, b: u32, diagonals: &std::collections::HashSet<u64>| {
             let key = edge_key(a, b);
             let at = edges.partition_point(|e| e.0 < key);
             edges.get(at).is_some_and(|e| e.0 == key) || diagonals.contains(&key)
         };
-        let clipped = (ring.len() <= EAR_LIMIT).then(|| ear_clip(points, &ring, &used)).flatten();
-        let new = clipped.unwrap_or_else(|| {
-            let mut sum = [0.0f64; 3];
-            for &v in &ring {
-                let p = wide(points[v as usize]);
-                sum = [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]];
+        let new = if holes.is_empty() {
+            let ring = &rim.ring;
+            let clipped = (ring.len() <= EAR_LIMIT).then(|| ear_clip(points, ring, &|a, b| used(a, b, &diagonals))).flatten();
+            clipped.unwrap_or_else(|| {
+                let mut sum = [0.0f64; 3];
+                for &v in ring {
+                    let p = wide(points[v as usize]);
+                    sum = [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]];
+                }
+                let centre = points.len() as u32;
+                points.push(sum.map(|s| (s / ring.len() as f64) as f32));
+                (0..ring.len()).map(|i| [ring[i], ring[(i + 1) % ring.len()], centre]).collect()
+            })
+        } else {
+            // A fan would cover the holes, so there is no fallback here.
+            if rim.ring.len() + holes.iter().map(|&h| rims[h].ring.len() + 2).sum::<usize>() > JOINED_LIMIT {
+                continue;
             }
-            let centre = points.len() as u32;
-            points.push(sum.map(|s| (s / ring.len() as f64) as f32));
-            (0..ring.len()).map(|i| [ring[i], ring[(i + 1) % ring.len()], centre]).collect()
-        });
-        let material = tris[owner as usize].material;
+            let inner: Vec<&[u32]> = holes.iter().map(|&h| rims[h].ring.as_slice()).collect();
+            let Some(line) = join_rims(points, &rim.ring, &inner, &|a, b| used(a, b, &diagonals)) else { continue };
+            // The cuts are spoken for: no ear may use them as a diagonal.
+            let cut: std::collections::HashSet<u64> = line.iter().zip(line.iter().cycle().skip(1)).map(|(&a, &b)| edge_key(a, b)).collect();
+            let Some(new) = ear_clip(points, &line, &|a, b| used(a, b, &diagonals) || cut.contains(&edge_key(a, b))) else { continue };
+            new
+        };
+        let material = tris[rim.owner as usize].material;
         for v in new {
             for e in 0..3 {
                 diagonals.insert(edge_key(v[e], v[(e + 1) % 3]));
             }
             tris.push(Tri { v, material, alive: true, turned: false, added: true });
-            piece.push(k);
         }
-        filled += 1;
+        filled += 1 + holes.len();
     }
     filled
 }
@@ -522,9 +753,14 @@ pub fn repair(mesh: &Mesh, progress: &dyn Fn(f32)) -> Repaired {
     removed += drop_duplicates(&mut tris);
     progress(0.4);
 
-    let (mut piece, pieces) = make_consistent(&mut tris);
+    let (mut piece, mut pieces) = make_consistent(&mut tris);
     progress(0.55);
-    let holes_filled = fill_holes(&mut points, &mut tris, &mut piece, pieces);
+    let holes_filled = fill_holes(&mut points, &mut tris, &piece, pieces);
+    // A cap can join pieces into one: find them again before judging which
+    // way each faces.
+    if holes_filled > 0 {
+        (piece, pieces) = make_consistent(&mut tris);
+    }
     progress(0.7);
     face_outwards(&points, &mut tris, &piece, pieces);
     progress(0.8);
@@ -723,6 +959,126 @@ mod tests {
         let r = run(&m);
         assert!(r.before.open_edges > 0 && r.before.flipped_faces == 2);
         assert!(r.complete(), "{:?}", (r.after.open_edges, r.after.non_manifold_edges, r.after.flipped_faces));
+    }
+
+    /// A ring of `n` sides, outer radius 2, inner 1, `h` tall. The bore's
+    /// corners are turned by `twist`.
+    fn washer(n: u32, h: f32) -> Mesh {
+        let mut positions = Vec::new();
+        for (r, z) in [(2.0f32, 0.0), (2.0, h), (1.0, 0.0), (1.0, h)] {
+            for i in 0..n {
+                let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                positions.push([r * a.cos(), r * a.sin(), z]);
+            }
+        }
+        let mut indices = Vec::new();
+        // Each band runs from one circle to another: outer wall, top, bore, bottom.
+        for (from, to) in [(0, 1), (1, 3), (3, 2), (2, 0)] {
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let (a, b, c, d) = (from * n + i, from * n + j, to * n + j, to * n + i);
+                indices.extend_from_slice(&[a, b, c, a, c, d]);
+            }
+        }
+        Mesh::new(positions, indices)
+    }
+
+    /// Without the listed bands (0 outer wall, 1 top, 2 bore, 3 bottom).
+    fn without(mesh: &Mesh, n: u32, bands: &[usize]) -> Mesh {
+        let mut m = mesh.clone();
+        m.indices = mesh.indices.chunks(n as usize * 6).enumerate().filter(|(i, _)| !bands.contains(i)).flat_map(|(_, c)| c.to_vec()).collect();
+        m
+    }
+
+    /// Triangles straight above or below (x, y).
+    fn covering(mesh: &Mesh, x: f32, y: f32) -> usize {
+        mesh.indices
+            .chunks_exact(3)
+            .filter(|t| {
+                let p = [t[0], t[1], t[2]].map(|i| mesh.positions[i as usize]);
+                math::ray_triangle([x, y, -10.0], [0.0, 0.0, 1.0], p[0], p[1], p[2]).is_some()
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_missing_face_with_a_hole_in_it_keeps_the_hole() {
+        for n in [4, 7, 64, 2000] {
+            let sound = washer(n, 1.0);
+            let volume_sound = stats(&sound).volume;
+            assert!(volume_sound > 0.0 && run(&sound).complete());
+            for bands in [&[1][..], &[3], &[1, 3]] {
+                let r = run(&without(&sound, n, bands));
+                assert!(r.complete(), "{n} {bands:?} {:?}", (r.after.open_edges, r.after.non_manifold_edges, r.after.flipped_faces));
+                assert_eq!(r.holes_filled, bands.len() * 2);
+                assert_eq!(covering(&r.mesh, 0.03, 0.07), 0, "{n} {bands:?}: a lid over the bore");
+                assert!((volume(&r) - volume_sound).abs() < volume_sound * 1e-4, "{n} {bands:?} {}", volume(&r));
+            }
+        }
+    }
+
+    #[test]
+    fn several_holes_in_one_missing_face() {
+        // Two bores side by side in a box with no top.
+        let mut outer = cube();
+        for p in &mut outer.positions {
+            *p = [p[0] * 10.0 - 5.0, p[1] * 6.0 - 3.0, p[2]];
+        }
+        outer.indices.drain(6..12);
+        let mut m = outer;
+        for x in [-2.5f32, 2.5] {
+            let bore = without(&washer(16, 1.0), 16, &[0, 1, 3]);
+            add(&mut m, &bore, 1.0, [x, 0.0, 0.0]);
+        }
+        m.indices.drain(0..6); // the bottom too
+        let r = run(&m);
+        assert!(r.complete(), "{:?}", (r.after.open_edges, r.after.non_manifold_edges, r.after.flipped_faces));
+        assert_eq!(covering(&r.mesh, -2.47, 0.07), 0);
+        assert_eq!(covering(&r.mesh, 2.53, 0.07), 0);
+        assert_eq!(covering(&r.mesh, 0.03, 0.07), 2);
+    }
+
+    #[test]
+    fn a_dented_inner_rim_is_left_open_and_said() {
+        // Top missing, and the bore's upper rim sits a little lower.
+        let mut m = without(&washer(64, 1.0), 64, &[1]);
+        for p in &mut m.positions[192..256] {
+            p[2] = 0.8;
+        }
+        let r = run(&m);
+        assert!(!r.complete());
+        assert_eq!(covering(&r.mesh, 0.03, 0.07), covering(&m, 0.03, 0.07));
+    }
+
+    #[test]
+    fn a_tapered_tube_still_gets_both_ends() {
+        let mut m = without(&washer(32, 3.0), 32, &[1, 2, 3]);
+        for p in &mut m.positions[32..64] {
+            *p = [p[0] * 0.5, p[1] * 0.5, p[2]];
+        }
+        let r = run(&m);
+        assert!(r.complete(), "{:?}", r.after);
+        assert_eq!(covering(&r.mesh, 0.03, 0.07), 2);
+    }
+
+    #[test]
+    fn heavy_damage_leaves_no_flipped_faces() {
+        let mut m = crate::demo::vase();
+        m.parts = Vec::new();
+        let mut x = 0x9E3779B97F4A7C15u64;
+        m.indices = m
+            .indices
+            .chunks(3)
+            .filter(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x % 100 >= 20
+            })
+            .flat_map(|c| c.to_vec())
+            .collect();
+        let r = run(&m);
+        assert_eq!((r.before.flipped_faces, r.after.flipped_faces), (0, 0));
     }
 
     #[test]
