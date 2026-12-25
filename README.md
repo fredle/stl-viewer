@@ -43,6 +43,10 @@ it, or save it in another format.
   faces, faces pointing inwards, non-manifold edges and the number of
   separate parts. Problem edges are drawn on the model in red (holes) and
   amber (flipped faces).
+- **Repair** (free): one click removes duplicate and flat triangles, turns
+  flipped faces and fills holes, shows the counts before and after, and saves
+  STL or 3MF to a new file. It says so when something is left, such as a
+  non-manifold edge. Your original file is never written to.
 - **Measure**: click two points for the distance and its X, Y and Z parts.
 - **Cut**: a cross-section along X, Y or Z; the cut face is drawn solid.
 - **Save image** writes a PNG of the current view at 1920 px wide,

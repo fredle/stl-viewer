@@ -13,6 +13,7 @@ Microsoft removed 3D Viewer from the Store on 1 July 2026 and its suggested repl
 - Guess the up axis (Z-up for STL and 3MF, Y-up for OBJ and GLB) so models do not open on their side, with one-click buttons to rotate 90 degrees about each axis
 - Display modes: solid, wireframe, solid with edges, and see-through; pick the model colour and a light or dark backdrop
 - Print-minded info panel: bounding box in mm and inches, triangle and vertex counts, volume and surface area, and a check for holes and flipped faces (open edges highlighted)
+- Repair (0.2.0), free: one click removes duplicate and flat triangles, turns flipped faces and fills holes, shows before and after counts, says when a mesh could not be fully repaired, and saves STL or 3MF to a new file, never over the original
 - Measure: click two points to get the distance; cross-section slider along X, Y or Z
 - Save a PNG snapshot (with a transparent background option) and convert between STL, OBJ, PLY and 3MF
 - Next and previous file in the same folder with the arrow keys, and a recent files list
@@ -24,7 +25,7 @@ Microsoft removed 3D Viewer from the Store on 1 July 2026 and its suggested repl
 
 - No File Explorer thumbnails or preview pane in 1.0 (needs a separate shell-extension DLL; planned as the first update, so keep mesh loading and snapshot rendering in modules a DLL could reuse)
 - No STEP, IGES or USDZ in 1.0; FBX was added in 0.1.3 (read-only)
-- No editing, repair or slicing
+- No editing or slicing; repair is the one-click fix only (no resizing, cutting or splitting non-manifold edges)
 - No animation playback
 - No wgpu or Vulkan dependency
 

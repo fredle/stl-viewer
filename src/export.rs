@@ -98,6 +98,14 @@ pub fn export(mesh: &Mesh, orientation: &Mat3, format: ExportFormat, path: &Path
     }
 }
 
+/// Whether two paths name the same file, however they are spelt.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
 pub fn write_stl(w: &mut impl Write, positions: &[Vec3], indices: &[u32]) -> io::Result<()> {
     let mut header = [b' '; 80];
     let text = b"Exported by 3D Viewer";
@@ -254,6 +262,29 @@ mod tests {
                 assert_eq!(back.materials[0].color[0], 1.0);
             }
         }
+    }
+
+    /// A repaired copy is a new file; what was opened stays byte for byte.
+    #[test]
+    fn a_repaired_copy_reopens_sound_and_leaves_the_original() {
+        let mut broken = cube();
+        broken.indices.truncate(30);
+        let original = temp("broken.stl");
+        export(&broken, &IDENTITY3, ExportFormat::Stl, &original).unwrap();
+        let before = std::fs::read(&original).unwrap();
+        let loaded = formats::load(&original, &|_| {}).unwrap();
+        let fixed = crate::repair::repair(&loaded, &|_| {});
+        assert!(fixed.complete());
+        for f in [ExportFormat::Stl, ExportFormat::ThreeMf] {
+            let path = temp(&format!("broken-repaired.{}", f.extension()));
+            assert!(!same_file(&path, &original));
+            export(&fixed.mesh, &IDENTITY3, f, &path).unwrap();
+            let back = formats::load(&path, &|_| {}).unwrap();
+            assert!(mesh::check(&back, mesh::stats(&back).volume).is_clean(), "{f:?}");
+        }
+        assert_eq!(std::fs::read(&original).unwrap(), before);
+        let other_case = original.with_file_name("BROKEN.STL");
+        assert!(same_file(&other_case, &original));
     }
 
     #[test]

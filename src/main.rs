@@ -21,6 +21,7 @@ mod math;
 mod mesh;
 mod more_apps;
 mod rate;
+mod repair;
 mod scene;
 mod settings;
 mod shell;

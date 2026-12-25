@@ -12,6 +12,7 @@ use eframe::egui::{self, Align, Color32, Layout, Pos2, Rect, RichText, Sense, St
 use crate::camera::{Camera, PRESETS, ViewPreset};
 use crate::export::{EXPORT_FORMATS, ExportFormat};
 use crate::formats::{self, Format, LoadError};
+use crate::repair::Repaired;
 use crate::i18n::{Lang, Strings, fill};
 use crate::license;
 use crate::math::{self, Vec3};
@@ -238,6 +239,12 @@ impl Model {
     }
 }
 
+/// The repaired copy of the shown model, once asked for.
+enum Repair {
+    Running(Arc<AtomicU32>, mpsc::Receiver<Repaired>),
+    Done(Arc<Repaired>),
+}
+
 #[derive(Clone)]
 enum Notice {
     Done(String),
@@ -270,6 +277,7 @@ pub struct App {
     section_axis: Option<usize>,
     section_t: f32,
     show_problems: bool,
+    repair: Option<Repair>,
     notice: Option<(Notice, f64)>,
     task: Option<(String, mpsc::Receiver<Result<String, String>>)>,
     licensed_to: Option<String>,
@@ -318,6 +326,7 @@ impl App {
             section_axis: None,
             section_t: 0.5,
             show_problems: true,
+            repair: None,
             notice: None,
             task: None,
             licensed_to,
@@ -413,6 +422,7 @@ impl App {
         });
         self.points.clear();
         self.measuring = false;
+        self.repair = None;
         self.section_axis = None;
         self.camera.set_preset(ViewPreset::Iso);
         self.preset = Some(ViewPreset::Iso);
@@ -468,6 +478,13 @@ impl App {
                 }
                 Ok(_) | Err(mpsc::TryRecvError::Disconnected) => self.check_rx = None,
                 Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(Repair::Running(_, rx)) = &self.repair {
+            match rx.try_recv() {
+                Ok(done) => self.repair = Some(Repair::Done(Arc::new(done))),
+                Err(mpsc::TryRecvError::Disconnected) => self.repair = None,
+                Err(mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(50)),
             }
         }
         if let Some((_, rx)) = &self.task
@@ -613,7 +630,7 @@ impl App {
             dialog = dialog.set_directory(dir);
         }
         let Some(path) = dialog.save_file() else { return };
-        if m.path.as_deref() == Some(path.as_path()) {
+        if m.path.as_deref().is_some_and(|p| crate::export::same_file(p, &path)) {
             self.notice = Some((Notice::Failed(self.t.choose_other.to_owned()), ctx.input(|i| i.time)));
             return;
         }
@@ -634,6 +651,106 @@ impl App {
         self.settings.conversions_used = used + 1;
         self.save();
         self.task = Some((fill(self.t.saving_fmt, &[("fmt", format.label())]), rx));
+    }
+
+    /// Repairs a copy of the model on a worker thread.
+    fn start_repair(&mut self, ctx: &egui::Context) {
+        let Some(m) = &self.model else { return };
+        let mesh = m.mesh.clone();
+        let progress = Arc::new(AtomicU32::new(0));
+        let (tx, rx) = mpsc::channel();
+        let (p, ctx2) = (progress.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let report = |f: f32| p.store((f.clamp(0.0, 1.0) * 100.0) as u32, Ordering::Relaxed);
+            let _ = tx.send(crate::repair::repair(&mesh, &report));
+            ctx2.request_repaint();
+        });
+        self.repair = Some(Repair::Running(progress, rx));
+    }
+
+    /// Writes the repaired copy to a new file, never over the one opened.
+    /// Free: it does not count as a conversion.
+    fn save_repaired(&mut self, format: ExportFormat, ctx: &egui::Context) {
+        let (Some(m), Some(Repair::Done(fixed))) = (&self.model, &self.repair) else { return };
+        if self.shots.is_some() {
+            return;
+        }
+        let stem = Path::new(&m.name).file_stem().map_or("model".into(), |s| s.to_string_lossy().into_owned());
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(fill(self.t.dlg_save_as, &[("fmt", format.label())]))
+            .add_filter(format.label(), &[format.extension()])
+            .set_file_name(format!("{stem}-repaired.{}", format.extension()));
+        if let Some(dir) = m.path.as_ref().and_then(|p| p.parent()) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(path) = dialog.save_file() else { return };
+        if m.path.as_deref().is_some_and(|p| crate::export::same_file(p, &path)) {
+            self.notice = Some((Notice::Failed(self.t.choose_other.to_owned()), ctx.input(|i| i.time)));
+            return;
+        }
+        let (fixed, orientation, t) = (fixed.clone(), m.orientation, self.t);
+        let (tx, rx) = mpsc::channel();
+        let ctx2 = ctx.clone();
+        std::thread::spawn(move || {
+            let result = crate::export::export(&fixed.mesh, &orientation, format, &path)
+                .map(|_| fill(t.saved, &[("name", &path.file_name().unwrap_or_default().to_string_lossy())]))
+                .map_err(|e| fill(t.file_failed, &[("fmt", format.label()), ("e", &e.to_string())]));
+            let _ = tx.send(result);
+            ctx2.request_repaint();
+        });
+        self.task = Some((fill(self.t.saving_fmt, &[("fmt", format.label())]), rx));
+    }
+
+    /// The repair button, its progress, or what it did.
+    fn repair_controls(&mut self, ui: &mut egui::Ui, triangles: usize) {
+        let p = theme::palette(ui.ctx());
+        let t = self.t;
+        let ctx = ui.ctx().clone();
+        ui.add_space(4.0);
+        match &self.repair {
+            None => {
+                if ui.add(theme::secondary_button(p, t.repair)).clicked() {
+                    self.start_repair(&ctx);
+                }
+            }
+            Some(Repair::Running(progress, _)) => {
+                let text = format!("{}  {}%", t.repairing, progress.load(Ordering::Relaxed));
+                theme::pill(ui, &text, p.accent_text, p.accent_soft);
+            }
+            Some(Repair::Done(r)) => {
+                let r = r.clone();
+                // A model that is wholly inside out has every face the wrong way.
+                let flipped = |c: &Check| if c.inside_out { triangles } else { c.flipped_faces };
+                let (a, b) = (&r.before, &r.after);
+                let change = |x: usize, y: usize| format!("{}  →  {}", count_text(x), count_text(y));
+                theme::stat_row(ui, "", &format!("{}  →  {}", t.repair_before, t.repair_after), p);
+                theme::stat_row(ui, t.open_edges, &change(a.open_edges, b.open_edges), p);
+                theme::stat_row(ui, t.flipped_faces, &change(flipped(a), flipped(b)), p);
+                if a.non_manifold_edges > 0 || b.non_manifold_edges > 0 {
+                    theme::stat_row(ui, t.check_nonmanifold, &change(a.non_manifold_edges, b.non_manifold_edges), p);
+                }
+                for (label, n) in [(t.holes_filled, r.holes_filled), (t.faces_turned, r.turned), (t.tris_removed, r.removed)] {
+                    if n > 0 {
+                        theme::stat_row(ui, label, &count_text(n), p);
+                    }
+                }
+                ui.add_space(4.0);
+                let (text, color) = if r.complete() { (t.repair_ok, p.success) } else { (t.repair_partial, p.warn) };
+                ui.label(RichText::new(text).font(theme::body()).color(color));
+                if r.mesh.triangle_count() > 0 {
+                    ui.add_enabled_ui(self.task.is_none(), |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            for f in [ExportFormat::Stl, ExportFormat::ThreeMf] {
+                                if ui.add(theme::secondary_button(p, fill(t.dlg_save_as, &[("fmt", f.label())]))).clicked() {
+                                    self.save_repaired(f, &ctx);
+                                }
+                            }
+                        });
+                    });
+                    ui.label(RichText::new(t.repair_kept).font(theme::small()).color(p.muted));
+                }
+            }
+        }
     }
 
     fn rotate(&mut self, axis: Axis) {
@@ -698,6 +815,9 @@ impl App {
             m.format = if name.ends_with("3mf") { "3MF" } else { "STL" };
         }
         self.set_check(check);
+        if scene == 2 && let Some(m) = &self.model {
+            self.repair = Some(Repair::Done(Arc::new(crate::repair::repair(&m.mesh, &|_| {}))));
+        }
         match scene {
             1 => {
                 self.settings.model_color = 2;
@@ -922,6 +1042,7 @@ impl App {
                         if theme::checkbox(ui, &mut show, t.highlight_problems).changed() {
                             self.show_problems = show;
                         }
+                        self.repair_controls(ui, stats.triangles);
                     }
                 }
             });
