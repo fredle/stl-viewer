@@ -1272,8 +1272,12 @@ impl App {
             theme::body(),
             text,
         );
+        // Wrapped, so long translations stay inside a narrow window.
+        let how = ui.painter().layout(self.t.open_by_double_click.to_owned(), theme::small(), text, (rect.width() - 32.0).max(100.0));
+        let how_height = how.size().y;
+        ui.painter().galley(pos2(rect.center().x - how.size().x / 2.0, top + 248.0), how, text);
         if !self.settings.recent.is_empty() {
-            let list = Rect::from_min_size(pos2(rect.center().x - 200.0, top + 262.0), vec2(400.0, 200.0));
+            let list = Rect::from_min_size(pos2(rect.center().x - 200.0, top + 262.0 + how_height + 4.0), vec2(400.0, 200.0));
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list).layout(Layout::top_down(Align::Center)));
             child.label(RichText::new(self.t.recent).family(theme::semibold()).size(theme::SMALL_SIZE).color(text));
             let mut chosen = None;
@@ -1437,14 +1441,6 @@ impl App {
                 self.settings.auto_update = auto_update;
                 self.save();
             }
-            if self.model.is_some() {
-                ui.add_space(12.0);
-                ui.label(
-                    RichText::new(t.drag_hint)
-                        .font(theme::small())
-                        .color(p.muted),
-                );
-            }
             let busy = self.loading.is_some() || self.task.is_some();
             let code = self.lang.code();
             if self.rate.show(ui, &mut self.settings.rate, STORE_ID, Some(code), busy) {
@@ -1472,6 +1468,14 @@ impl App {
                     .on_hover_text(t.language);
                 if chosen != self.lang {
                     self.set_language(chosen, ui.ctx());
+                }
+                // Last, in what is left: cut with "..." (and shown on hover)
+                // instead of running under the language box.
+                if self.model.is_some() {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add_space(12.0);
+                        ui.add(egui::Label::new(RichText::new(t.drag_hint).font(theme::small()).color(p.muted)).truncate());
+                    });
                 }
             });
         });
