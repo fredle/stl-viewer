@@ -32,7 +32,8 @@ jobs:
       - name: Install vpk
         shell: pwsh
         run: |
-          dotnet tool install -g vpk
+          # Pinned: --packTitle below relies on how this vpk handles '&'.
+          dotnet tool install -g vpk --version 1.2.161
           "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Azure login (OIDC)
@@ -76,7 +77,7 @@ jobs:
           $repoAbs = (Resolve-Path ".").Path
           $signTemplate = "`"$env:SIGNTOOL`" sign /v /debug /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 " +
             "/dlib `"$repoAbs\trustedsigning\extracted\bin\x64\Azure.CodeSigning.Dlib.dll`" " +
-            "/dmdf `"$repoAbs\trustedsigning\metadata.json`" `"{{file}}`""
+            "/dmdf `"$repoAbs\trustedsigning\metadata.json`" {{file}}"
 
           # vpk packs everything under -p verbatim, so give it only the exe -
           # never the raw cargo target dir.
@@ -85,13 +86,23 @@ jobs:
 
           vpk download github --repoUrl "https://github.com/${{ github.repository }}"
 
-          vpk pack `
-            -u StlViewer `
-            -v $version `
-            -p target\publish `
-            -e stl_viewer.exe `
-            -i assets\app.ico `
-            --signTemplate $signTemplate
+          # Add or Remove Programs entry: the name must equal the Store product name
+          # (policy 10.1.1.1) and the publisher is FBL Consulting Ltd (10.2.7).
+          # No quotes around {{file}} above: vpk quotes the path itself; quoting it again
+          # splits a title with spaces (the stub exe is named after it) and breaks signing.
+          # vpk 1.2.161 writes the title into XML unescaped, so '&' must be passed as
+          # '&amp;' (a plain '&' makes vpk pack fail). Windows shows it as '&'.
+          $packArgs = @(
+            '--packId', 'StlViewer',
+            '--packVersion', $version,
+            '--packDir', 'target\publish',
+            '--mainExe', 'stl_viewer.exe',
+            '--packTitle', "3D Viewer - STL, 3MF &amp; OBJ",
+            '--packAuthors', 'FBL Consulting Ltd',
+            '--icon', 'assets\app.ico',
+            '--signTemplate', $signTemplate
+          )
+          vpk pack @packArgs
           if ($LASTEXITCODE -ne 0) { throw "vpk pack failed with exit code $LASTEXITCODE" }
 
       - name: Publish GitHub Release
