@@ -12,6 +12,9 @@
 //!   and that version is newer than the running one (so an older release of ours, or
 //!   another of our programs, cannot be passed off as an update).
 //!
+//! The package is read with `zip8`, the same zip version Velopack unpacks it with (see
+//! Cargo.toml): another version can read a different name for the same entry.
+//!
 //! If `vpk` changes what it packs, the release workflow's check fails before publishing.
 
 use std::collections::HashSet;
@@ -54,24 +57,6 @@ struct Checks {
 
 const CHECKS: Checks = Checks { signature: verify_file, product: product_info };
 
-/// An entry's decoded name: zip 8 gives the text, zip 9 (which some apps use for their own
-/// files) a result.
-trait EntryName {
-    fn text(self) -> Result<String, String>;
-}
-
-impl EntryName for &str {
-    fn text(self) -> Result<String, String> {
-        Ok(self.to_string())
-    }
-}
-
-impl EntryName for Result<std::borrow::Cow<'_, str>, zip::result::ZipError> {
-    fn text(self) -> Result<String, String> {
-        self.map(std::borrow::Cow::into_owned).map_err(|e| e.to_string())
-    }
-}
-
 /// Verifies the package at `path`. Returns the new Update.exe (the package's `Squirrel.exe`),
 /// taken from the bytes that were verified.
 pub fn verify_package(path: &Path, expected: &Expected) -> Result<Vec<u8>, String> {
@@ -97,14 +82,14 @@ fn entry_count(file: &mut (impl Read + Seek)) -> Result<usize, String> {
     Ok(usize::from(count))
 }
 
-fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<Vec<u8>, String> {
+fn read_entry<R: Read + Seek>(zip: &mut zip8::ZipArchive<R>, name: &str) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     let mut entry = zip.by_name(name).map_err(|_| format!("no {name} in the package"))?;
     entry.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     Ok(bytes)
 }
 
-fn read_manifest<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str, expected: &Expected) -> Result<Manifest, String> {
+fn read_manifest<R: Read + Seek>(zip: &mut zip8::ZipArchive<R>, name: &str, expected: &Expected) -> Result<Manifest, String> {
     let xml = String::from_utf8(read_entry(zip, name)?).map_err(|_| format!("{name}: not text"))?;
     let manifest = read_manifest_from_string(&xml).map_err(|e| format!("{name}: {e}"))?;
     check_manifest(&manifest, expected).map_err(|e| format!("{name}: {e}"))?;
@@ -153,7 +138,7 @@ fn check_package(mut file: impl Read + Seek, work: &Path, expected: &Expected, c
         return Err("the running app has no product name or id".to_string());
     }
     let records = entry_count(&mut file)?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let mut zip = zip8::ZipArchive::new(file).map_err(|e| e.to_string())?;
     if zip.len() != records {
         return Err("two files in the package have the same name".to_string());
     }
@@ -174,7 +159,7 @@ fn check_package(mut file: impl Read + Seek, work: &Path, expected: &Expected, c
     // with different bytes can decode to one name, so entries are read by index below.
     let mut names = Vec::with_capacity(zip.len());
     for i in 0..zip.len() {
-        names.push(zip.by_index_raw(i).map_err(|e| e.to_string())?.name().text()?);
+        names.push(zip.by_index_raw(i).map_err(|e| e.to_string())?.name().to_string());
     }
     if let Some(name) = names.iter().find(|n| !allowed.contains(n.as_str())) {
         return Err(format!("unexpected file in package: {name}"));
@@ -382,9 +367,9 @@ mod tests {
     }
 
     fn zipped(files: &[(String, Vec<u8>)]) -> Vec<u8> {
-        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let mut zip = zip8::ZipWriter::new(Cursor::new(Vec::new()));
         for (name, bytes) in files {
-            zip.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+            zip.start_file(name.as_str(), zip8::write::SimpleFileOptions::default()).unwrap();
             zip.write_all(bytes).unwrap();
         }
         zip.finish().unwrap().into_inner()
@@ -446,6 +431,64 @@ mod tests {
         ] {
             refused(&with(name, b"x"), "unexpected file");
         }
+    }
+
+    /// One entry with two Unicode path fields, the second keyed to the name the first gives.
+    /// zip 8 (Velopack) applies both; zip 9 stops after the first, so a check made with it
+    /// read `setup.ico` while the installer wrote outside its folder (3D Viewer SECURITY 10).
+    #[test]
+    fn refuses_a_name_that_zip_versions_read_differently() {
+        const HEADER: &str = "setup.icX";
+        const OUTSIDE: &str = "lib/app/../../outside.txt";
+        // The writer will not add 0x7075 itself, so a placeholder id is patched afterwards.
+        const PLACEHOLDER: u16 = 0xBEEF;
+        let unicode_path = |of: &str, name: &str| {
+            let mut field = vec![1u8];
+            let mut crc = flate_crc(of.as_bytes()).to_le_bytes().to_vec();
+            field.append(&mut crc);
+            field.extend_from_slice(name.as_bytes());
+            field.into_boxed_slice()
+        };
+        let mut zip = zip8::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in files() {
+            let mut options = zip8::write::FileOptions::<zip8::write::ExtendedFileOptions>::default();
+            let name = if name == "setup.ico" {
+                options.add_extra_data(PLACEHOLDER, unicode_path(HEADER, "setup.ico"), true).unwrap();
+                options.add_extra_data(PLACEHOLDER, unicode_path("setup.ico", OUTSIDE), true).unwrap();
+                HEADER.to_string()
+            } else {
+                name
+            };
+            zip.start_file(name, options).unwrap();
+            zip.write_all(&bytes).unwrap();
+        }
+        let mut package = zip.finish().unwrap().into_inner();
+        let mut patched = 0;
+        for at in 0..package.len() - 5 {
+            // Id, a length under 256, then the field's version byte.
+            if package[at..at + 2] == PLACEHOLDER.to_le_bytes() && package[at + 3..at + 5] == [0, 1] {
+                package[at..at + 2].copy_from_slice(&0x7075u16.to_le_bytes());
+                patched += 1;
+            }
+        }
+        assert_eq!(patched, 2);
+        let err = check_as(package, "1.1.0", "1.2.0").unwrap_err();
+        assert!(err.contains(&format!("unexpected file in package: {OUTSIDE}")), "{err}");
+    }
+
+    /// CRC-32 as zip uses it.
+    fn flate_crc(bytes: &[u8]) -> u32 {
+        !bytes.iter().fold(!0u32, |crc, &b| (0..8).fold(crc ^ u32::from(b), |c, _| (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg())))
+    }
+
+    /// The check is only sound while it reads with the zip version Velopack unpacks with. If
+    /// this fails after an update, move `zip8` in Cargo.toml to Velopack's version.
+    #[test]
+    fn velopack_unpacks_with_the_zip_version_checked_here() {
+        let lock = include_str!("../Cargo.lock").replace('\r', "");
+        let velopack = lock.split("[[package]]").find(|p| p.contains("\nname = \"velopack\"\n")).expect("velopack in Cargo.lock");
+        // Cargo names the version only when the build has more than one.
+        assert!(velopack.contains("\n \"zip\",\n") || velopack.contains("\n \"zip 8."), "velopack no longer unpacks with zip 8");
     }
 
     #[test]

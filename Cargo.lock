@@ -2471,6 +2471,7 @@ dependencies = [
  "velopack",
  "windows",
  "winresource",
+ "zip 8.6.0",
  "zip 9.10.0",
 ]
 

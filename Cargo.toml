@@ -19,6 +19,9 @@ velopack = { version = "1.2", features = ["public-utils"] }
 semver = "1"
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Storage_FileSystem"] }
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
+# verify.rs reads the update package with the zip version Velopack unpacks it with: zip 9 can
+# read other names. Keep it at velopack's version.
+zip8 = { package = "zip", version = "8.6", default-features = false, features = ["deflate"] }
 # Already in the build through velopack; used to send in-app feedback.
 ureq = "3"
 ufbx = "0.11.8"
