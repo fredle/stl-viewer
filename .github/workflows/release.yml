@@ -16,10 +16,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
 
       - name: Build release binary
         run: cargo build --release
@@ -32,12 +34,15 @@ jobs:
       - name: Install vpk
         shell: pwsh
         run: |
-          # Pinned: --packTitle below relies on how this vpk handles '&'.
-          dotnet tool install -g vpk --version 1.2.161
+          # The same version as the velopack crate the app is built with. --packTitle below
+          # relies on how vpk handles '&' (checked with 1.2.161).
+          $v = [regex]::Match((Get-Content Cargo.lock -Raw), 'name = "velopack"\r?\nversion = "([^"]+)"').Groups[1].Value
+          if (-not $v) { throw "velopack version not found in Cargo.lock" }
+          dotnet tool install -g vpk --version $v
           "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Azure login (OIDC)
-        uses: azure/login@v2
+        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -105,6 +110,22 @@ jobs:
           vpk pack @packArgs
           if ($LASTEXITCODE -ne 0) { throw "vpk pack failed with exit code $LASTEXITCODE" }
 
+      # Installed copies refuse a package that is not signed by us, or that does not hold
+      # exactly the files and versions they expect (src/verify.rs): check this one the
+      # same way before anything is published.
+      - name: Verify the update package
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v',''
+          $package = Get-ChildItem "Releases" -Filter "*$version*full.nupkg" | Select-Object -First 1
+          if (-not $package) { throw "no full package for $version under Releases\" }
+          $env:VERIFY_PACKAGE = $package.FullName
+          $env:VERIFY_EXE = (Resolve-Path "target\release\stl_viewer.exe").Path
+          $env:VERIFY_APP_ID = "StlViewer"
+          $env:VERIFY_VERSION = $version
+          cargo test --release accepts_the_release_package -- --ignored
+          if ($LASTEXITCODE -ne 0) { throw "the update package failed verification" }
+
       - name: Publish GitHub Release
         shell: pwsh
         run: |
@@ -154,7 +175,7 @@ jobs:
       # made by hand in Partner Center.
       - name: Set up Microsoft Store Developer CLI
         if: ${{ vars.STORE_PRODUCT_ID != '' }}
-        uses: microsoft/microsoft-store-apppublisher@v1.1
+        uses: microsoft/microsoft-store-apppublisher@15abd1c50fcc164b19cb240fb04ef3c49bf715a2 # v1.1
 
       - name: Submit to Microsoft Store
         if: ${{ vars.STORE_PRODUCT_ID != '' }}

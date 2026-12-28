@@ -30,6 +30,7 @@ mod snapshot;
 mod theme;
 mod viewport;
 mod update;
+mod verify;
 
 fn main() {
     // First thing, always: Velopack may need to run an install/uninstall/

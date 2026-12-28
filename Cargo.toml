@@ -1,6 +1,6 @@
 [package]
 name = "stl_viewer"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 description = "Open STL, 3MF, OBJ, GLB and FBX models in a second, now that Microsoft's 3D Viewer has left the Store."
 repository = "https://github.com/fredle/stl-viewer"
@@ -13,8 +13,11 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 rfd = "0.18.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
-velopack = "1.2"
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# public-utils: verify.rs reads the package manifest with Velopack's own parser.
+velopack = { version = "1.2", features = ["public-utils"] }
+# Already in the build through velopack; verify.rs compares versions.
+semver = "1"
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Storage_FileSystem"] }
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 # Already in the build through velopack; used to send in-app feedback.
 ureq = "3"

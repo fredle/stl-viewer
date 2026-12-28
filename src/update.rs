@@ -5,7 +5,8 @@
 //! no install root for `UpdateManager` to find, and every function here
 //! quietly does nothing in that case.
 
-use velopack::sources::HttpSource;
+use velopack::locator::{LocationContext, auto_locate_app_manifest};
+use velopack::sources::{HttpSource, UpdateSource};
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackApp};
 
 /// The update feed: the release workflow copies each release here (R2, no
@@ -16,7 +17,10 @@ const CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
 /// Must run before anything else in `main` - Velopack may terminate or
 /// restart the process to carry out an install/uninstall/update step.
 pub fn run_app_hooks() {
+    // Never apply a package just because it is on disk: only `run_background_update`
+    // applies one, after checking who signed it.
     VelopackApp::build()
+        .set_auto_apply_on_startup(false)
         .on_after_install_fast_callback(|_| register_shell())
         .on_after_update_fast_callback(|_| register_shell())
         .on_before_uninstall_fast_callback(|_| crate::shell::unregister())
@@ -77,14 +81,55 @@ pub fn maybe_spawn_background_update() {
     }
 }
 
-/// Body of the `--auto-update` child: check, download, and hand the apply
-/// step to Velopack, which waits for this process to exit. The new version
-/// runs on the next launch.
+/// Body of the `--auto-update` child: check, download, verify the signature, and hand the
+/// apply step to Velopack, which waits for this process to exit. The new version runs on
+/// the next launch.
 pub fn run_background_update() {
     let Some(info) = check() else { return };
     let Ok(um) = manager() else { return };
-    if um.download_updates(&info, None).is_err() {
+    if let Err(e) = fetch_verified(&info) {
+        eprintln!("update rejected: {e}");
         return;
     }
     let _ = um.wait_exit_then_apply_updates(&info.TargetFullRelease, true, false, [] as [&str; 0]);
+}
+
+/// Downloads the full package under a temporary name, which Velopack ignores, and gives it
+/// its real name only once the package is verified. Velopack's own downloader is not
+/// used: it replaces Update.exe from the package before anyone has checked it.
+fn fetch_verified(info: &UpdateInfo) -> Result<(), String> {
+    let locator = auto_locate_app_manifest(LocationContext::FromCurrentExe).map_err(|e| e.to_string())?;
+    let asset = &info.TargetFullRelease;
+    let name = asset.FileName.as_str();
+    if !name.ends_with(".nupkg") || name.contains(['/', '\\', ':']) {
+        return Err(format!("bad package name {name}"));
+    }
+    let packages = locator.get_packages_dir();
+    std::fs::create_dir_all(&packages).map_err(|e| e.to_string())?;
+    let target = packages.join(name);
+    let part = packages.join(format!("{name}.download"));
+    if !target.exists() {
+        HttpSource::new(FEED_URL).download_release_entry(asset, &part, None).map_err(|e| e.to_string())?;
+    }
+    let file = if target.exists() { &target } else { &part };
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let (product, _) = crate::verify::product_info(&exe)?;
+    let built = semver::Version::parse(env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;
+    let expected = crate::verify::Expected {
+        app_id: &locator.get_manifest_id(),
+        main_exe: exe.file_name().and_then(|n| n.to_str()).ok_or("no program name")?,
+        product: &product,
+        channel: &locator.get_manifest_channel(),
+        running: &locator.get_manifest_version().max(built),
+        offered: &asset.Version,
+    };
+    let update_exe = crate::verify::verify_package(file, &expected).inspect_err(|_| {
+        let _ = std::fs::remove_file(file);
+    })?;
+    if file == &part {
+        std::fs::rename(&part, &target).map_err(|e| e.to_string())?;
+    }
+    // As Velopack does after its own download. A copy still in use keeps the old one.
+    let _ = std::fs::write(locator.get_update_path(), update_exe);
+    Ok(())
 }
